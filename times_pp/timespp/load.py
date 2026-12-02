@@ -132,15 +132,7 @@ def read_case(run_file: str, src_dir: str = None, workers=None):
     rd.dd_workers = nw if pool is not None else 1
     rd.dd_serial = pool.serial if pool is not None else []
     rd.dd_names = dd_names
-    # init_ext.vda 138-152: $IF NOT EXIST %GDXPATH%%GDX_IREBND%.GDX (and GDX_IPRIC): trade bounds or prices loaded from
-    # an earlier run's GDX, applied by bnd_ire.vda; GDXPATH is 'gamssave/' when that folder exists (initmty.mod 415-416)
-    # (looked for in the run folder as its user gave it: a runner that works in a copy names it in TIMESPP_RUN_FOLDER)
-    from . import refpoint
-    def there(name):
-        d, stem = refpoint.locate(os.environ.get("TIMESPP_RUN_FOLDER") or case_dir, name)
-        return refpoint._exists(d, stem + ".gdx") is not None
-    rd.trade_gdx = [k for k in ("GDX_IREBND", "GDX_IPRIC")
-                    if str(rd.env.get(k, "")).strip("'\"") and there(str(rd.env[k]).strip("'\""))]
+    # init_ext.vda 138-152 (GDX_IREBND, GDX_IPRIC: trade bounds or prices of an earlier run): prep/tradeprice.py
     return rd, dd_order
 
 
@@ -172,12 +164,12 @@ def build_db(rd: Reader, path=":memory:") -> DB:
     db.env = dict(rd.env)
     db.dd_names = set(getattr(rd, "dd_names", ()))
     db.case_dir = getattr(rd, "case_dir", ".")
+    db.run_src = getattr(rd, "run_src", None)      # (the run file's name: a stop that names its line)
     db.alias = dict(rd.alias)
     db.dd_applied = list(getattr(rd, "dd_applied", ()))
     db.dd_unsupported = list(getattr(rd, "dd_unsupported", ()))
     db.user_sets = list(getattr(rd, "user_sets", ()))
     db.input_files = list(getattr(rd, "input_files", ()))
-    db.trade_gdx = list(getattr(rd, "trade_gdx", ()))
     # the encoding of the DD files, for the report files (times_rpt vd.py): Latin-1 if any file was read that way
     db.dd_encoding = "latin-1" if "latin-1" in getattr(rd, "encodings", ()) else "utf-8"
     fb = fallback_domains()

@@ -51,6 +51,10 @@ def write(model, solution, out, scenario, src, env=None):
     rows, _ = vd.produced_rows(db, use, not0)
     t_rows = time.time()
     os.makedirs(out, exist_ok=True)
+    # the trade results a later run reads (GDX_IREBND, GDX_IPRIC), for the solution point that results.py writes, when
+    # the run saves its point (SPOINT); a failure there does not stop the report (results.trade_report)
+    from timesrpt.results import trade_report
+    trade_report(db, out, env)
     stem = os.path.join(out, scenario)
     enc = getattr(db, "dd_encoding", "utf-8")      # the bytes of the DD files' texts, as GAMS writes them
     vd.write_vd(stem + ".vd", scenario, rows, enc)

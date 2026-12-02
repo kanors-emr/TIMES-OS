@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.6.0 (December 2026): the trade of an earlier run in a run on its own (`GDX_IREBND`, `GDX_IPRIC`); "run setup" when Julia's packages are missing
+
+No package is added, so `python TIMES.py setup` is not needed after updating, and the equation module did not
+change. A run that reads the GDX file of a run of TIMES in GAMS needs the GDX reader (`pip install "times-os[gdx]"`).
+
+#### Trade
+
+- **`GDX_IREBND`** (init_ext.vda, bnd_ire.vda): a model cut out of a larger one fixes its trade with the regions left
+  out at the levels of a run of the larger model (`VAR_IRE`, and the flow bounds of aggregated trade), as TIMES does.
+  It was refused. It holds with `STAGES`, in every state of the world.
+- **`GDX_IPRIC`** now also in a run on its own, where it was read only in a run compared with TIMES in GAMS.
+- Both switches may name one run or two runs, as in TIMES. The periods of this run that the earlier run does not
+  have get their flows and prices as TIMES fills them (they were refused).
+- **A run writes its trade results** for a later run when its run file saves its solution point, `$SET SPOINT 1`
+  (or `YES`), as TIMES does: `<run>_p.parquet` (the solution point every run writes) then also holds `RPC_IREIO`,
+  `MILESTONYR`, `PAR_IRE` and `PAR_IPRIC`, for the trade that is endogenous in the run. The earlier run needs
+  `SPOINT`. Without it the point is as before, and nothing more is computed. Not for a run with `STAGES`. A failure
+  to write them does not stop the report: the log says why, and the point is written without them.
+- **Which file a run reads**: on its own, the results of a run of this implementation, else the GDX file a run of
+  TIMES in GAMS wrote (this needs the GDX reader, `pip install "times-os[gdx]"`, and the run stops and says so when
+  it is missing). Compared with TIMES in GAMS (`--check`, `--gams run`), the GDX file GAMS reads. The report names
+  the file read and the run that wrote it. When no file of that name is found the switch does nothing, as in TIMES,
+  and the report says so. A point of this implementation without the trade results is passed over, and the log and
+  the report say to solve that run again with `$SET SPOINT 1`.
+- Where the earlier model has several optimal solutions, the model built from the results of this implementation
+  can differ from the one built from GAMS's GDX file, since the two runs then leave different flows and prices.
+
+#### Setup
+
+- A copy of a TIMES-OS folder, or a folder used from another machine or by another user, has `.julia_env` (the list
+  of the Julia packages) and not the packages, which are in the Julia depot. A run in such a folder went through the
+  preprocessor and then ended with Julia's own error ("Package ... is required but does not seem to be installed",
+  and the advice to run `Pkg.instantiate()`). Now `run` and `verify` look the packages up in the depot before
+  anything starts, without starting Julia, and stop with one message: the depot, how many packages are missing, the
+  usual reason, and the one thing to do, `python TIMES.py setup` in this folder. The exit code is 2, as for a clone
+  that was never set up. A healthy run takes the time it took.
+- The same message replaces Julia's stack trace wherever a Julia that the runner starts does not find a package:
+  the model build, the matrix check, the preprocessor's Julia kernels, the calibration of MACRO and the compiling of
+  the add-on of stochastic TIMES. The verdict is "Julia is not set up", not an error of the model, and Julia's
+  output stays in `julia.log`.
+- `check` says the same on its line of the Julia packages, in one line where it showed 25 lines of Julia's trace.
+- `setup` run again on such a folder installs the missing packages and leaves the rest. Nothing has to be deleted.
+- The user guide says that a copy needs `setup` once and that a local drive is the better place for the packages
+  (`setup --julia-depot <folder>`).
+
 ## 1.5.0 (November 2026): the tradeoff analysis of stochastic TIMES, `FIXBOH` with `STAGES`, trade prices from an earlier run
 
 No package is added, so `python TIMES.py setup` is not needed after updating. The equation module changed: the

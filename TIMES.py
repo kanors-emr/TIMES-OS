@@ -488,7 +488,7 @@ def write(path, text):
 VERBOSE = True                                  # run: show the output of each program while it runs (--quiet turns it off)
 
 
-def call(cmd, cwd=None, log=None, timeout=None, env=None, echo=None, follow=None, show=None, stop_on=None, started=None):
+def call(cmd, cwd=None, log=None, timeout=None, env=None, echo=None, follow=None, show=None, stop_on=None, started=None, hush=None):
     """Run a program; output to the file `log` (or returned).  -> (exit status or None on timeout, output, seconds)
 
     echo: a prefix; with it (and VERBOSE) every line of output is also shown, as it comes.
@@ -497,7 +497,9 @@ def call(cmd, cwd=None, log=None, timeout=None, env=None, echo=None, follow=None
     stop_on: (pattern, list): the program and the processes it started are ended at the first line of `follow` that
     matches the pattern, and the line is added to the list (GAMS stopped at its solver).
     started: (process, text) for a program already started (`started_early`): `text` goes to its input, which is then
-    closed, and the program is followed from there as if started now (`cmd` and `env` are then not used)."""
+    closed, and the program is followed from there as if started now (`cmd` and `env` are then not used).
+    hush: line -> bool; from the first line of output for which it is true, the output is no longer shown (it still goes
+    to `log`): an error whose trace is not what the user needs, said in other words by the caller."""
     t0 = time.time()
     # A limit beyond what the system's waits accept (on Windows about 49.7 days, 2**32 ms: threading.Timer and
     # subprocess fail with OverflowError) is no limit: a run file's RESLIM of 1E7 s or more means none was meant.
@@ -553,12 +555,14 @@ def call(cmd, cwd=None, log=None, timeout=None, env=None, echo=None, follow=None
 
             th = threading.Thread(target=tail, daemon=True) if follow else None
             th and th.start()
+            hushed = False
             with open(log, "w", encoding="utf-8", errors="replace") as f:
                 for raw in p.stdout:
                     line = raw.decode("utf-8", "replace").rstrip("\r\n")
                     f.write(line + "\n")
                     f.flush()                            # the file as the program goes (a sign of life reads it)
-                    if VERBOSE and echo is not None:
+                    hushed = hushed or bool(hush and hush(line))
+                    if VERBOSE and echo is not None and not hushed:
                         print(echo + line, flush=True)
             code = p.wait()
             done.set()
@@ -635,6 +639,61 @@ def use_julia_depot(depot):
     if first and os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(depot)):
         return                                      # the user's own setting names this depot: left as it is
     os.environ["JULIA_DEPOT_PATH"] = depot + os.pathsep
+
+
+_DEPOT_TOOLS = []
+
+
+def depot_tools():
+    """What recognises Julia's "package ... is required but does not seem to be installed" and writes the message for
+    it (times_pp/timespp/kernels.py: the preprocessor's Julia kernels use the same), loaded by its path at the first
+    Julia that fails. None if it cannot be loaded."""
+    if not _DEPOT_TOOLS:
+        import importlib.util
+        try:
+            spec = importlib.util.spec_from_file_location("tj_kernels", os.path.join(ROOT, "times_pp", "timespp", "kernels.py"))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except (Exception, SystemExit):
+            mod = None
+        _DEPOT_TOOLS.append(mod)
+    return _DEPOT_TOOLS[0]
+
+
+def not_in_depot(text):
+    """Whether a Julia output says that the Julia packages are not in the depot."""
+    K = depot_tools()
+    return bool(K and text and K.not_in_depot(text))
+
+
+def julia_depots():
+    """The folders in which the Julia of a run looks for its packages: those of JULIA_DEPOT_PATH (the runner sets it
+    to setup's depot, use_julia_depot), else Julia's default depot (~/.julia)."""
+    named = [d for d in (os.environ.get("JULIA_DEPOT_PATH") or "").split(os.pathsep) if d]
+    return [os.path.abspath(d) for d in named] or [os.path.join(os.path.expanduser("~"), ".julia")]
+
+
+def depot_name():
+    """The Julia depot of the runs, for a message: setup's, or Julia's default depot (a setup that kept none)."""
+    d = julia_depots()[0]
+    return d if os.environ.get("JULIA_DEPOT_PATH") else f"Julia's default depot, {d}"
+
+
+def depot_missing():
+    """The packages that .julia_env lists and the depot of the runs does not hold, found without starting Julia (a
+    few milliseconds: kernels.depot_missing, the folders of the packages).
+    -> (number of packages listed, the names of those not there); (0, []) when that cannot be said."""
+    K = depot_tools()
+    return K.depot_missing(JULIA_ENV, julia_depots()) if K else (0, [])
+
+
+def not_in_depot_message(missing=None):
+    """The message of a run, of check and of setup's steps when the Julia packages are not in the depot (one text,
+    with the preprocessor's: kernels.not_in_depot_message)."""
+    K = depot_tools()
+    if K:
+        return K.not_in_depot_message(PROG, depot_name(), missing)
+    return f"The Julia packages of this folder are not in its Julia depot ({depot_name()}). To install them, run in this folder:  {PROG} setup"
 
 
 def locate(path):
@@ -1246,6 +1305,11 @@ def julia_step_line(code, out, installed):
     return "FAILED:\n" + (out or "")[-3000:]
 
 
+def julia_failure(out):
+    """What to show of a Julia that failed: what to do when its packages are not in the depot, else what it said."""
+    return not_in_depot_message() if not_in_depot(out) else (julia_error(out) or out[-1500:])
+
+
 def julia_error(out):
     """The part of a Julia output that says what failed: from the first ERROR line, at most 25 lines."""
     lines = out.strip().splitlines()
@@ -1292,16 +1356,20 @@ def check(verbose=True):
     julia = find_julia()
     if julia:
         _, out, _ = call([julia, "--version"], timeout=120)
-        ready, why = julia_ready(julia)
-        depot = saved_julia_depot()
-        if not ready and depot and not os.path.isdir(os.path.join(depot, "packages")):
-            why = f"the Julia depot {depot} has no packages yet"
+        lost = depot_missing()
+        if lost[1]:         # known without Julia, which would say the same after trying to compile (and make the depot's folder)
+            ready, why, advice = False, not_in_depot_message(lost), ""
+        else:
+            ready, why = julia_ready(julia)             # one Julia: the packages load from the depot the runs use
+            advice = f"  -> run: {PROG} setup"
+            if not ready and not_in_depot(why):
+                why, advice = not_in_depot_message(), ""
         m = re.search(r"julia version (\d+)\.(\d+)", out or "")
         old = bool(m) and (int(m.group(1)), int(m.group(2))) < (1, 11)
         chain &= ready and not old
         lines.append(("MISSING", "Julia",f"{out.strip()} ({julia}): times-os needs Julia 1.11 or newer  -> run: {PROG} setup "
                       "(it takes a newer Julia, or installs one beside this one)") if old else ("ok", "Julia", f"{out.strip()} ({julia})"))
-        lines.append(("ok" if ready else "MISSING", "Julia packages (TimesEq, JuMP, HiGHS)", f"installed in .julia_env; compiled in {saved_julia_depot() or 'Julia' + chr(39) + 's default depot (~/.julia); setup puts them in .julia_depot'}" if ready else f"{why}  -> run: {PROG} setup"))
+        lines.append(("ok" if ready else "MISSING", "Julia packages (TimesEq, JuMP, HiGHS)", f"installed in .julia_env; compiled in {saved_julia_depot() or 'Julia' + chr(39) + 's default depot (~/.julia); setup puts them in .julia_depot'}" if ready else why + advice))
         man = os.path.join(JULIA_ENV, "Manifest.toml")
         kern = os.path.isfile(man) and "TimesPPKernels" in read(man) and bool(s.get("julia_bindir"))
         lines.append(("ok" if kern else "NOTE", "Julia kernels of the preprocessor", "TimesPPKernels in .julia_env (on by default; TIMESPP_KERNELS=none turns them off)"
@@ -1636,7 +1704,7 @@ def stochastic_addon(julia, case=""):
                              f'using Pkg; Pkg.offline(true); Pkg.develop(Pkg.PackageSpec(path="{path}"))'],
                             env={"JULIA_PKG_PRECOMPILE_AUTO": "0"}, timeout=1800)
         if code != 0 or not stochastic_installed():
-            print(f"{tag}   NOT added: this run compiles the equations of stochastic TIMES itself\n" + (julia_error(out) or out[-1500:]), flush=True)
+            print(f"{tag}   NOT added: this run compiles the equations of stochastic TIMES itself\n" + julia_failure(out), flush=True)
             return False
         pin_timeseq_path()
         STOCH["compiled"] = None
@@ -1646,7 +1714,7 @@ def stochastic_addon(julia, case=""):
         print(f"{tag}stochastic TIMES: compiling its add-on once (several minutes); later runs start at once ...", flush=True)
         code, out, t = call([julia, "--startup-file=no", f"--project={JULIA_ENV}", "-e", f'using Pkg; Pkg.precompile("{STOCH_ADDON}")'], timeout=7200)
         if code != 0 or julia_error(out):
-            print(f"{tag}   NOT compiled: this run compiles the equations of stochastic TIMES itself\n" + (julia_error(out) or out[-1500:]), flush=True)
+            print(f"{tag}   NOT compiled: this run compiles the equations of stochastic TIMES itself\n" + julia_failure(out), flush=True)
             return False
         print(f"{tag}   done  ({t:.0f} s)", flush=True)
         STOCH["compiled"] = True
@@ -1965,7 +2033,7 @@ def raw_switch(text, name):
 
 def gams_base_files(folder, text):
     """The GDX files of earlier runs that TIMES in GAMS reads from the run folder (LPOINT: spoint.mod 10-11;
-    TIMESED: readbprice.mod 13-16; GDX_IPRIC: init_ext.vda 147-150), for the run of GAMS made here in a copy of the folder.  The copy has no gamssave
+    TIMESED: readbprice.mod 13-16; GDX_IREBND, GDX_IPRIC: init_ext.vda 140-149), for the run of GAMS made here in a copy of the folder.  The copy has no gamssave
     folder, so its GDXPATH is the copy itself: a file is copied there under the name GAMS looks for, and a name that
     carries a path is given in the copy's run file as the absolute path of the file it names in the run folder.
     -> (copies [(file, name in the copy)], {switch: new value})."""
@@ -1992,9 +2060,10 @@ def gams_base_files(folder, text):
         take(ed, ("_DP", ""), switch_name="TIMESED")
     if ed and ed.upper() not in ("NO", "0"):
         take("com_bprice", ("",), in_gdxpath=False)                    # (readbprice.mod 13: else com_bprice)
-    ip = raw_switch(text, "GDX_IPRIC")
-    if ip:
-        take(ip, ("",), switch_name="GDX_IPRIC")                       # (init_ext.vda 148: %GDXPATH%%GDX_IPRIC%.GDX)
+    for sw in ("GDX_IREBND", "GDX_IPRIC"):
+        ip = raw_switch(text, sw)
+        if ip:
+            take(ip, ("",), switch_name=sw)                            # (init_ext.vda 141, 148: %GDXPATH%%GDX_IPRIC%.GDX)
     return copies, values
 
 
@@ -2665,6 +2734,11 @@ def one_case(folder, out_root, o, case=None):
         R.setdefault("earlier_results_read", []).append(e)
         notes.append(f"{e['read_for']}: read {e['file']} ({e['format']}, written by {e['written_by']})")
         e.get("warning") and notes.append("WARNING: " + e["warning"])
+        e.get("note") and notes.append(e["note"])
+    # GDX_IREBND, GDX_IPRIC naming a run whose results are nowhere: the switch does nothing, as in TIMES
+    for e in P.get("trade_not_found") or []:
+        notes.append(f"{e['switch']} {e['run']}: no results of a run of that name were found, so the switch did nothing, as in "
+                     "TIMES (init_ext.vda: $IF NOT EXIST). Looked for: " + "; ".join(e["looked"]) + (". " + e["hint"] if e.get("hint") else ""))
     # TIMES-MACRO MLF: the calibration of MACRO (the one part computed within a tolerance), how it went and with what
     if P.get("mlf_calibration"):
         R["mlf_calibration"] = C = P["mlf_calibration"]
@@ -2944,10 +3018,14 @@ def one_case(folder, out_root, o, case=None):
             end_early()
             R["timings"]["julia_started"] = round(time.time() - t_start, 1)
             code, _, t = call(cmd, log=os.path.join(out, "julia.log"), timeout=process_limit(limit, run_text), env=jenv, echo="    ", follow=os.path.join(out, "highs.log"),
-                              started=early)
+                              started=early, hush=lambda l: "ERROR" in l and not_in_depot(l))
             R["timings"]["julia"] = round(t, 1)
             code is None and notes.append(f"the Julia process and those it started were ended after {t:.0f} s (time limit of each solve {limit:g} s)")
             J = json.loads(read(jj)) if os.path.exists(jj) else {"stage": "start", "error": "Julia did not start or was stopped; see julia.log"}
+            if J.get("stage") != "done" and code != 0 and not_in_depot(read(os.path.join(out, "julia.log"))):
+                # Julia did not find a package in its depot: not an error of the model. What to do, not Julia's trace
+                J = {"stage": "start", "error": not_in_depot_message(), "setup_missing": True}
+                print(f"[{case}] {J['error']}\n[{case}] (what Julia said: {os.path.join(out, 'julia.log')})", flush=True)
             if "equation infeasible due to rhs value" in (J.get("error") or ""):   # the rows, all of them: julia.log lists them
                 J["infeasible_rows"] = [l.strip() for l in read(os.path.join(out, "julia.log")).splitlines()
                                         if l.startswith("  infeasible: ")]
@@ -3113,6 +3191,11 @@ def matrix_differences(M):
     return (", ".join(parts) or "matrix") + " (check 4)"
 
 
+def setup_missing_verdict():
+    """The verdict of a case whose Julia did not find its packages in the depot: that of a setup that is missing."""
+    return f"ERROR: Julia is not set up: its packages are not in the Julia depot ({depot_name()}). Run: {PROG} setup"
+
+
 def judge(R, o):
     """The checks and the verdict from what the run recorded (R: preprocess, gams, julia; o: tolerance, solve). Made at
     the end of the run, and again after the matrix check (check_case), which adds its comparisons to R['julia'].
@@ -3266,10 +3349,16 @@ def judge(R, o):
         return f"UNSUPPORTED: the model uses {n} thing{'s' if n != 1 else ''} this implementation does not have yet" + ("" if not G else f" (GAMS: {gams_summary(G)})")
     if P.get("input_error"):                        # a line of the run file or a DD file that cannot be read
         return f"ERROR: the input cannot be read: {P['input_error'][:400]}"
+    if P.get("status") != "ok" and not_in_depot(P.get("error")):     # a Julia the preprocessor started (a kernel asked for by name, the calibration of MACRO)
+        R["setup_missing"] = True
+        return setup_missing_verdict()
     if P.get("status") != "ok":
         return f"ERROR: the preprocessor failed in '{P.get('stopped_in')}'"
     if not J:
         return f"ERROR: Julia is not set up ({PROG} setup)"
+    if J.get("setup_missing"):
+        R["setup_missing"] = True
+        return setup_missing_verdict()
     if J.get("stage") != "done":
         err = J.get("error") or ""
         if JU:
@@ -3778,9 +3867,12 @@ def check_case(out, o):
             cmd += ["--matrix", os.path.join(out, "gams_matrix.db3")]
         if G.get("solution_file"):
             cmd += ["--gams", os.path.join(out, "gams_solution.db3")]
-        code, _, t = call(cmd, log=os.path.join(out, "julia_check.log"), timeout=(o["time_limit"] or 3600) + 3600, env=jenv, echo="    ")
+        code, _, t = call(cmd, log=os.path.join(out, "julia_check.log"), timeout=(o["time_limit"] or 3600) + 3600, env=jenv, echo="    ",
+                          hush=lambda l: "ERROR" in l and not_in_depot(l))
         R["timings"]["julia_check"] = round(t, 1)
         Jc = json.loads(read(jj)) if os.path.exists(jj) else {"stage": "start", "error": "Julia did not start or was stopped; see julia_check.log"}
+        if Jc.get("stage") != "done" and code != 0 and not_in_depot(read(os.path.join(out, "julia_check.log"))):
+            Jc = {"stage": "start", "error": not_in_depot_message()}
     else:                                           # (nothing for Julia: the run's own size stands for the check's)
         Jc = {"stage": "done" if Mq is not None else "matrix", "error": None if Mq is not None else "the DuckDB matrix check wrote no result (matrix_check_compare.log)",
               "rows": J.get("rows"), "columns": J.get("columns"), "nonzeros": J.get("nonzeros")}
@@ -4110,7 +4202,7 @@ def report_text(R):
     J = R.get("julia")
     if J and J.get("error") and not JU:
         add("")
-        add(f"JULIA stopped in stage '{J.get('stage')}'" + ("" if "not supported yet" not in J["error"] else
+        add("JULIA is not set up" if J.get("setup_missing") else f"JULIA stopped in stage '{J.get('stage')}'" + ("" if "not supported yet" not in J["error"] else
             "  (the equations are written one family after another and stop at the first thing they lack: there may be more)"))
         L.extend("    " + x for x in J["error"].splitlines()[:12])
     M = (J or {}).get("matrix")
@@ -4749,6 +4841,10 @@ def run(args, settings_files=True):
               + f"\n[{R['case']}] report: {os.path.join(out_root, R['case'], 'report_' + R['case'] + '.txt')}", flush=True)
         if len(cases) > 1:
             write(os.path.join(out_root, "summary.txt"), summary_text(reports, how, len(cases)))
+        if R.get("setup_missing"):                           # every other case would stop the same way
+            if len(reports) < len(cases):
+                print(f"The other {len(cases) - len(reports)} cases were not run.", flush=True)
+            break
     # phase 2, with --check: the matrix of every case, compared after all the timings
     stopped = False
     if o["check"] == "after":
@@ -4763,6 +4859,8 @@ def run(args, settings_files=True):
 
 def exit_status(reports, stopped=False):
     kinds = {r["verdict"].split(":")[0] for r in reports}
+    if any(r.get("setup_missing") for r in reports):        # the Julia packages are not in the depot: as a clone not set up
+        return 2
     return (1 if kinds & {"DIFFERENT", "DIFFERENT OBJECTIVE", "ERROR", "NOT SOLVED"} else 3 if "UNSUPPORTED" in kinds
             else 5 if "INFEASIBLE" in kinds else 130 if stopped else 4 if any(r.get("files_not_written") for r in reports) else 0)
 
@@ -5369,6 +5467,13 @@ def main(argv):
             code = setup_first()
             if code:
                 return code
+        if argv[0] in ("run", "verify") and len(argv) > 1 and setting("SETUP_CHECK", "1") != "0":
+            # the Julia packages that .julia_env lists are in the depot: looked up here in a few milliseconds, no Julia
+            # started. Without them Julia would stop after the preprocessor, with advice that is not for TIMES-OS
+            lost = depot_missing()
+            if lost[1]:
+                print(not_in_depot_message(lost) + "\nNothing was run.")
+                return 2
     if argv[0] == "setup":
         if not INSTALLED:
             return setup(argv[1:])

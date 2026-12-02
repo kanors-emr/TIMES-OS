@@ -44,6 +44,17 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 - A clone that has never been set up (no `.venv`, no `.julia_env`, no setup in `settings.json`) does not run:
   `run` and `verify` say so in one line and stop before anything is installed or written. `TIMES_SETUP_CHECK=0`
   lets them through, for an environment you look after yourself.
+- **A copy of a TIMES-OS folder needs `setup` once.** So does the same folder used from another machine or by
+  another user. `.julia_env` only lists the Julia packages. The packages themselves are in the Julia depot, which is
+  not copied with the folder, or is not found where the new place looks for it. `run` and `verify` look the packages
+  up in the depot before anything starts (a few milliseconds, no Julia is started). When some are missing they stop
+  with one message that names the depot and says to run `python TIMES.py setup` in this folder, and the exit code
+  is 2, as for a clone that was never set up. `check` shows the same on its line of the Julia packages. `setup`
+  installs what is missing and leaves the rest as it is, so nothing has to be deleted first. The same message comes
+  when a Julia that a run has started does not find a package: Julia's own advice (`Pkg.instantiate()`) is not
+  needed, and what Julia said is in `julia.log`. A local drive is the better place for the packages when the folder is
+  on a network or mapped drive: `python TIMES.py setup --julia-depot <folder on a local drive>` puts them there and
+  keeps the choice for later runs. `TIMES_SETUP_CHECK=0` turns the lookup before the run off as well.
 - A run stops at its start, in one line, when the Python that runs the preprocessor has no DuckDB or one the code
   cannot use (today 2 or newer; `requirements.txt` says `duckdb<2`), naming the version found and what puts it
   right: `python TIMES.py setup` here; installed, `pip install --force-reinstall times-os`. `check` shows the
@@ -308,16 +319,18 @@ solver-option = ["lpmethod=4"]  # --solver-option lpmethod=4, repeated for each 
 - With no `times-os.toml` anywhere, nothing changes. Setup's own test of the example reads none, and
   `TIMES_SETTINGS_FILES=0` turns the files off for every run (a check that must not depend on them sets it).
 
-## Runs that read an earlier run: elastic demands, FIXBOH, LPOINT
+## Runs that read an earlier run: elastic demands, FIXBOH, LPOINT, trade
 
 Some runs read the results of an earlier run, as in TIMES: elastic demands (`$SET TIMESED YES` or `$SET TIMESED
-<run>`) read its base prices, `FIXBOH` and `LPOINT` its solution point. The earlier run is a run of this
+<run>`) read its base prices, `FIXBOH` and `LPOINT` its solution point, `GDX_IREBND` and `GDX_IPRIC` its trade.
+The earlier run is a run of this
 implementation: it writes those results itself, after the solve, where TIMES writes them, and the later run reads
 them, with no GAMS and no GDX library on the machine.
 
 | The earlier run | It writes (in `GAMSSAVE` of its run folder, or the run folder when there is none) |
 |---|---|
 | every run that solves | `<run>_p.parquet`: the levels and marginals of every variable and equation, which `LPOINT <run>` and `FIXBOH` read (TIMES writes it with `SPOINT 1`; a run of TIMES in GAMS writes the whole run with `GDX=` on its command line) |
+| `$SET SPOINT 1` (or `YES`), without `STAGES` | in the same `<run>_p.parquet`: `RPC_IREIO`, `MILESTONYR`, `PAR_IRE` and `PAR_IPRIC`, the trade flows and the prices of the trade that is endogenous in the run, which `GDX_IREBND <run>` and `GDX_IPRIC <run>` read (written only when the run file saves its solution point, as TIMES saves it) |
 | `$SET TIMESED NO` | `<run>_DP.parquet` (and `com_bprice.parquet` in the run folder): the base prices of the demands, which `TIMESED <run>` (and `TIMESED YES`) read |
 
 `<run>` is the run file's `RUN_NAME`. Each file carries the name and folder of the run that wrote it.
@@ -349,7 +362,40 @@ The report says which file was read, and which run wrote it, when.
 
 **It reads only results written by a run of this implementation** (Parquet, with that run's mark). A GDX file, such
 as one TIMES in GAMS wrote, is not read, and a run of this implementation writes no GDX file of results, so the two
-never mix. When no file is found, the report lists every file it looked for, and why each was passed over.
+never mix. When no file is found, the report lists every file it looked for, and why each was passed over. The
+trade of an earlier run is the one exception, described below.
+
+### The trade of an earlier run: `GDX_IREBND`, `GDX_IPRIC`
+
+A model cut out of a larger one (some regions of it) can take the trade with the regions left out from a run of the
+larger model, as in TIMES (init_ext.vda, bnd_ire.vda):
+
+- `$SET GDX_IREBND <run>` fixes the trade flows of that run (`VAR_IRE` at its levels, and the flow bounds of
+  aggregated trade) in the periods it has.
+- `$SET GDX_IPRIC <run>` gives that trade the prices of that run, in the objective.
+- Both may name one run (one file gives the flows and the prices) or two runs.
+- Only the trade that was endogenous in the earlier run is taken. The periods of this run that the earlier run does
+  not have get values from the nearest periods it has, as TIMES fills them.
+- Both hold with `STAGES`, in every state of the world.
+
+The file read:
+
+- **A run on its own** reads the `<run>_p.parquet` of a run of this implementation that has the trade results,
+  where TIMES looks for `<run>` and then where the earlier run left it (as above). A run writes the trade results
+  only when its run file saves its solution point, `$SET SPOINT 1` (or `YES`), as TIMES does, so the earlier run
+  needs it. A point without them is passed over, and the log and the report say to solve that run again with
+  `$SET SPOINT 1`. When there is none, it reads the
+  GDX file `<run>.gdx` where TIMES looks, the file a run of TIMES in GAMS writes, which needs the GDX reader
+  (`pip install "times-os[gdx]"`). Without it the run stops and says so. The report names the file read and the run
+  that wrote it.
+- **A run compared with TIMES in GAMS** (`--check`, `--gams run`) reads the GDX file, the file GAMS reads, so the two
+  agree entry by entry. When the earlier run has several optimal solutions, the flows and prices of the two
+  solvers' runs can differ, so a later run on its own may differ from the GAMS run that read GAMS's file, as for
+  `FIXBOH` above.
+- **When no file of that name is found**, the switch does nothing, as in TIMES, and the report says so with the
+  files it looked for.
+
+A run with `STAGES` does not write the trade results, so a later run cannot read them from it.
 
 ## TIMES-MACRO in its linearised form (MLF)
 
@@ -406,9 +452,8 @@ with it given as EPS), a SOW without an objective of its own, deviation bounds o
 tradeoff analysis with `SENSIS` or `SPINES`, and the Veda result files of a tradeoff run (the solution of each
 solve is written as `solution~<SOW>.db3`).
 
-`GDX_IPRIC` (the prices of exogenous trade taken from an earlier run's GDX, for a model cut out of a larger one) is
-read in a run compared with TIMES in GAMS (`--check`, `--gams run`), where both read the same file, and when that
-run has the periods of this one; `GDX_IREBND` (trade flows fixed from an earlier run) is not covered.
+`GDX_IREBND` and `GDX_IPRIC` (the trade of an earlier run) hold in a stochastic run as in a run without `STAGES`: see
+"Runs that read an earlier run".
 
 ## Where things are
 

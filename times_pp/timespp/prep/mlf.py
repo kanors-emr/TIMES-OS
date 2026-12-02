@@ -614,6 +614,9 @@ def _calibrate(db: DB, B: _Bounds):
         from ..controls import unsupported
         unsupported(db, "MACRO MLF: TIMES stops on this input: " + stops[0])
         return None
+    from .. import kernels                  # (what Julia says when its packages are not in the depot, and what to tell)
+    if p.returncode != 0 and kernels.not_in_depot(p.stdout + p.stderr):     # the Julia packages are not in the depot
+        raise kernels.NotInDepot(kernels.not_in_depot_message())
     if p.returncode != 0 or not os.path.exists(fout):
         raise RuntimeError("the calibration of MACRO (times_eq/tools/mlf_calibrate.jl) failed:\n" + (p.stdout + p.stderr)[-3000:])
     out, nlp = {}, {}

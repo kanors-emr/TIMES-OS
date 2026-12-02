@@ -100,6 +100,9 @@ def _fall_back(e):
     """The default kernels when Julia does not start: all off for this run, the reference instead, said once."""
     global _NOTE
     _ON.clear()
+    if isinstance(e, NotInDepot):
+        _NOTE = f"Julia did not start. {e}  (the Python code ran)"
+        return
     _NOTE = f"Julia did not start ({str(e).splitlines()[0][:200]}); the Python code ran"
 
 
@@ -164,6 +167,85 @@ def julia_bindir():
     return r.stdout.strip()
 
 
+# ------------------------------------------------------------------- the Julia packages are not in the depot
+# What Julia says when a package of the environment (.julia_env lists them) is not in the depot it reads: at `using`,
+# while it compiles a package that needs it, or for the package of an extension. Julia's own advice
+# (Pkg.instantiate) is not what a user of TIMES-OS does: setup installs the packages.
+_NOT_IN_DEPOT = ("is required but does not seem to be installed", "failed to find source of parent package",
+                 "to re-install all missing resources", "are not in its Julia depot")
+
+
+def not_in_depot(text):
+    """Whether the output of a Julia (or a message made of one) says that the Julia packages are not in the depot."""
+    return any(w in (text or "") for w in _NOT_IN_DEPOT)
+
+
+def julia_depots():
+    """The folders in which Julia looks for its packages: those of JULIA_DEPOT_PATH (the runner sets it to setup's
+    depot), else settings.json's julia_depot, else Julia's default depot (~/.julia)."""
+    named = [d for d in (os.environ.get("JULIA_DEPOT_PATH") or "").split(os.pathsep) if d] or \
+            [d for d in [_settings().get("julia_depot")] if d]
+    return ([os.path.abspath(d if os.path.isabs(d) else os.path.join(ROOT, d)) for d in named]
+            or [os.path.join(os.path.expanduser("~"), ".julia")])
+
+
+def depot_missing(project=None, depots=None):
+    """The packages that the Julia environment lists and the depot does not hold, found without starting Julia: a
+    package that Julia installed has a folder packages/<name>/<version's folder> in a depot. (The packages taken from
+    a folder of this repository, TimesEq among them, and Julia's standard libraries are not in a depot.)
+    -> (number of packages listed, the names of those not there); (0, []) when there is no environment to read."""
+    import re
+    project = project or os.environ.get("TIMESPP_KERNELS_PROJECT") or os.path.join(ROOT, ".julia_env")
+    try:
+        with open(os.path.join(project, "Manifest.toml"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return 0, []
+    names = []
+    for block in re.split(r"(?m)^(?=\[\[deps\.)", text):
+        m = re.match(r"\[\[deps\.([^\]]+)\]\]", block)
+        if m and re.search(r"(?m)^git-tree-sha1\s*=", block) and not re.search(r"(?m)^path\s*=", block):
+            names.append(m.group(1))
+    depots = depots or julia_depots()
+
+    def there(name):
+        for d in depots:
+            try:
+                with os.scandir(os.path.join(d, "packages", name)) as it:
+                    if any(True for _ in it):
+                        return True
+            except OSError:
+                pass
+        return False
+
+    return len(names), [n for n in names if not there(n)]
+
+
+def depot_name():
+    """The Julia depot the runs read, for a message: the first folder of JULIA_DEPOT_PATH (the runner sets it to
+    setup's depot), else settings.json's julia_depot, else Julia's default depot (a setup that kept none of its own)."""
+    d = (os.environ.get("JULIA_DEPOT_PATH") or "").split(os.pathsep)[0] or _settings().get("julia_depot")
+    if d:
+        return os.path.abspath(d if os.path.isabs(d) else os.path.join(ROOT, d))
+    return "Julia's default depot, " + os.path.join(os.path.expanduser("~"), ".julia")
+
+
+def not_in_depot_message(prog="python TIMES.py", depot=None, missing=None):
+    """What to tell the user, in one paragraph: where the packages are not, the usual reason, the one thing to do.
+    missing: (number of packages .julia_env lists, the names of those not in the depot), when that is known."""
+    n = ""
+    if missing and missing[1]:
+        some = ", ".join(missing[1][:4]) + (", ..." if len(missing[1]) > 4 else "")
+        n = f": {len(missing[1])} of {missing[0]} {'is' if len(missing[1]) == 1 else 'are'} missing ({some})"
+    return (f"The Julia packages of this folder are not in its Julia depot ({depot or depot_name()}){n}. The usual reason: "
+            "the folder was copied, or it is used from another machine or by another user, or its setup was interrupted. "
+            f"To install them, run in this folder:  {prog} setup")
+
+
+class NotInDepot(RuntimeError):
+    """Julia did not load a package because the depot does not hold it: the message is not_in_depot_message()."""
+
+
 _ON, _CHECK = _parse()                      # here, after _settings: the switch is read once, when the module loads
 
 
@@ -220,6 +302,10 @@ class _Julia:
         r = self.eval_str('try; @eval Main using TimesPPKernels; "ok " * Main.TimesPPKernels.cpointers(); '
                           'catch e; "error " * sprint(showerror, e); end')
         _T["TimesPPKernels load"] = time.perf_counter() - t
+        if not r.startswith("ok "):                 # (Julia has shown why; a package that is not in the depot is said in our words)
+            lost = depot_missing()
+            if lost[1] or not_in_depot(r):
+                raise NotInDepot(not_in_depot_message(missing=lost))
         if not r.startswith("ok "):
             raise RuntimeError(f"TimesPPKernels could not be loaded (run `python TIMES.py setup`): {r[6:]}")
         ptr = dict(w.split("=") for w in r[3:].split())

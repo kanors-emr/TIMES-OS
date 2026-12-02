@@ -285,11 +285,7 @@ def derive(db):
     #   maindrv.mod 25  $   IFI %MICRO%%TIMESED%==YES0 $SET TIMESED YES     (MICRO: refused above)
     from .prep.elastic import readbprice
     readbprice(db)
-    # bnd_ire.vda: trade flows fixed (GDX_IREBND) or priced (GDX_IPRIC) from an earlier run's GDX, when that GDX exists.
-    # The prices are in (prep/tradeprice.py); the bounds are not
-    for k in getattr(db, "trade_gdx", ()):
-        if k != "GDX_IPRIC":
-            unsupported(db, f"run-file switch {k} (trade bounds from an earlier run's GDX, bnd_ire.vda)")
+    # bnd_ire.vda: trade flows fixed (GDX_IREBND) or priced (GDX_IPRIC) from an earlier run: prep/tradeprice.py
     # TIMESTEP (myopic run, solve.stp): the steps are prepared by prep/myopic.py; STEPPED implies VAR_UC (initmty.mod)
     db.ctl["TIMESTEP"] = None
     if "TIMESTEP" in env:

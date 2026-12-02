@@ -9,7 +9,7 @@ from ..controls import unsupported
 from ..engine import DB
 from .common import require_empty, _values
 from . import bndcst
-from . import abs as abs_ext, dsc, dynslite, elastic, grids, reduce, resloadc, simv, stochastic, ucbet
+from . import abs as abs_ext, dsc, dynslite, elastic, grids, reduce, resloadc, simv, stochastic, tradeprice, ucbet
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +240,8 @@ def variable_bounds(db: DB):
     dsc.bounds(db)
     # ---- mod_vars.abs: default BS_CAPACT, the bounds of VAR_COMLV and VAR_BSPRS   (main_ext.mod: VDA before ABS)
     abs_ext.mod_vars(db)
+    # ---- eqmain.mod 23: $BATINCLUDE equ_ext.vda DECLR, 67: bnd_ire.vda   (%VAR%_IRE.FX at the flows of an earlier run)
+    tradeprice.fix_ire(db)
     # ---- bndmain.mod 20-21: $IF %TIMESED%==YES $BATINCLUDE bnd_elas.mod   (the steps of the elastic demands)
     if db.ctl.get("TIMESED"):
         elastic.bnd_elas(db)

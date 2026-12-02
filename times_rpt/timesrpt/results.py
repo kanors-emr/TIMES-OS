@@ -6,7 +6,9 @@
     spoint.mod 14-18     the solution point <GDXPATH><run>_p (levels and marginals of every variable and equation),
                          which a later run loads with LPOINT or FIXBOH.  TIMES writes it with SPOINT 1 or YES, and a
                          run of TIMES in GAMS writes the whole run with GDX= on its command line; here it is written
-                         after every solve, so that a later run can load it whatever the run file says
+                         after every solve, so that a later run can load it whatever the run file says.  The trade
+                         results a later run reads with GDX_IREBND or GDX_IPRIC go into the same file, but only when
+                         the run file saves the point as TIMES does (SPOINT 1, YES or another odd number: spoint_saves)
     wrtbprice.mod        TIMESED other than 0 and YES (NO, or the name of base prices that were not loaded): the base
                          prices of the demands, SOL_BPRICE, in com_bprice (the run folder) and <GDXPATH><run>_DP,
                          which a later run reads with TIMESED (elastic demands); with ANNCOST LEV also SOL_ACFR,
@@ -45,6 +47,110 @@ def point(solution):
 
 def _v(x):
     return 0.0 if x is None else float(x)
+
+
+TRADE_FILE = "trade_results"          # (the report's copy of trade_symbols, in the out folder, read by main)
+TRADE_DIM = 7                         # (the most labels of the four: PAR_IRE)
+TRADE_FAILED = "trade_results_failed.txt"   # (the report could not write the trade file: why, read by main)
+
+
+def spoint_saves(env):
+    """Whether TIMES saves the solution point of the run (spoint.mod 12-15):
+      $IF NOT SET SPOINT $GOTO CHECK
+      $IFI %SPOINT%==YES $SET SPOINT 1
+        IF(J('%SPOINT%'), Z = SUM(SAMEAS('%SPOINT%',J),ORD(J));
+          IF(MOD(Z,2), OPTION SAVEPOINT=1;
+    J is the set of the labels 1 to 999 (initsys.mod 81), so the point is saved for YES (any case) and for the labels
+    1, 3, 5 .. 999 (an odd position in J), and not for 2, 4 .., 0, NO or any other text.  The trade results a later
+    run reads with GDX_IREBND or GDX_IPRIC are written only then: TIMES has them in the GDX file of the whole run."""
+    v = switch(env, "SPOINT")
+    if v.upper() == "YES":
+        v = "1"
+    return v.isdigit() and v == str(int(v)) and 1 <= int(v) <= 999 and int(v) % 2 == 1
+
+
+def _trade_sql(db):
+    """One select of the trade results (columns symbol, kind, dim, d0..d6, level, marginal: the layout of a point
+    file, refpoint.write), or None when the run has no periods."""
+    def part(sym, kind, cols, frm, value="1.0"):
+        d = [f"cast({c} as VARCHAR)" for c in cols] + ["cast(NULL as VARCHAR)"] * (TRADE_DIM - len(cols))
+        return (f"select '{sym}' as symbol, '{kind}' as kind, {len(cols)} as dim, "
+                + ", ".join(f"{x} as d{i}" for i, x in enumerate(d))
+                + f", cast({value} as DOUBLE) as level, cast(NULL as DOUBLE) as marginal from {frm}")
+    parts = [part("MILESTONYR", "set", ["y"], "MILESTONYR")]
+    if "RPC_IREIO" in db.sym:
+        parts.append(part("RPC_IREIO", "set", ["r", "p", "c", "ie", "io"], "RPC_IREIO"))
+        inn = "exists(select 1 from RPC_IREIO i where i.r = a.r and i.p = a.p and i.c = a.c and i.ie = a.ie and i.io = 'IN')"
+        for name in ("PAR_IRE", "PAR_IPRIC"):
+            if name in db.sym:
+                parts.append(part(name, "parameter", [f"a.{c}" for c in db.cols(name)], f'"{name}" a where {inn}', "a.value"))
+    return " union all ".join(f"({p})" for p in parts)
+
+
+def trade_symbols(db):
+    """The results of the trade a later run reads with GDX_IREBND or GDX_IPRIC (init_ext.vda 143, 150), from the
+    report of the run (db after rptmisc.run): {symbol: (kind, rows)}.
+
+      RPC_IREIO   the trade of the run, endogenous ('IN') and exogenous ('OUT')
+      MILESTONYR  its periods
+      PAR_IRE     the trade flows (solflo.py), PAR_IPRIC the trade prices (cost_ann.py), of the trade endogenous
+                  here: a later run reads no other (init_ext.vda 154-155, bnd_ire.vda 10-11)
+
+    A run of TIMES in GAMS has them in the GDX file of the whole run; here they are written into the solution point
+    <run>_p.  A parameter record of value 0 is EPS."""
+    out = {}
+    for r in db.q(f"select * from ({_trade_sql(db)}) order by all"):
+        sym, kind, dim = r[0], r[1], r[2]
+        out.setdefault(sym, (kind, []))[1].append(tuple(r[3:3 + dim]) + ((r[-2], None) if kind == "parameter" else (1.0, None)))
+    if "MILESTONYR" in out:                                 # (the periods in the order of the years)
+        out["MILESTONYR"][1].sort(key=lambda t: (float(t[0]) if t[0].replace(".", "", 1).isdigit() else 0.0, t[0]))
+    return out
+
+
+def trade_write(db, path):
+    """trade_symbols written as <path>.parquet straight from the report's tables (no frame in memory: the report
+    does not load pandas for it)."""
+    from timespp import refpoint
+    pq = path + refpoint.EXT
+    tmp = pq + ".tmp"
+    order = "symbol, try_cast(d0 as DOUBLE) nulls last, " + ", ".join(f"d{i}" for i in range(TRADE_DIM))
+    db.x(f"copy (select * from ({_trade_sql(db)}) order by {order}) to '{tmp.replace(chr(39), chr(39) * 2)}' "
+         "(format parquet)")
+    os.replace(tmp, pq)
+
+
+def trade_report(db, out, env):
+    """The trade file of the report step (write.py): trade_symbols written to <out>/trade_results.parquet when the run
+    saves its point (spoint_saves), for main to put into the point.  A failure does not stop the report: the log says
+    why, <out>/trade_results_failed.txt keeps it, and main writes the point without the trade results."""
+    tf, failed = os.path.join(out, TRADE_FILE), os.path.join(out, TRADE_FAILED)
+    for f in (tf + refpoint.EXT, tf + refpoint.EXT + ".tmp", failed):     # (none left from an earlier run in out)
+        if os.path.isfile(f):
+            os.remove(f)
+    if not spoint_saves(env):
+        return
+    try:
+        trade_write(db, tf)
+    except Exception as e:
+        why = f"{type(e).__name__}: {e}".strip()
+        print("  the trade results for later runs (GDX_IREBND, GDX_IPRIC) were not written, the Veda files are, and the "
+              f"solution point is written without them: {why}")
+        with open(failed, "w", encoding="utf-8") as f:
+            f.write(why + "\n")
+
+
+def trade_from_report(model, solution, env):
+    """trade_symbols of a run whose report was not written (--no-report): the report made here, not written."""
+    from timesrpt.load import open_case
+    from timesrpt import rptmisc
+    from timespp.controls import run_controls
+    db = open_case(model, solution)
+    if "RPC_IREIO" not in db.sym or not db.q1("select count(*) from RPC_IREIO where io = 'IN'"):
+        return trade_symbols(db)                            # (no endogenous trade: no report needed)
+    db.env = dict(env or {})
+    db.ctl, _ = run_controls(dict(db.env))
+    rptmisc.run(db)
+    return trade_symbols(db)
 
 
 def base_prices(model, solution, env=None):
@@ -136,7 +242,26 @@ def main(argv):
             print(f"  {note}")
     # maindrv.mod 123: $IF SET SPOINT $BATINCLUDE spoint.mod 0  (spoint.mod 13-18: 1 or YES, an odd number: SAVEPOINT=1);
     # written here after every solve (see above)
-    save(gp, run + "_p", point(solution))
+    pt = point(solution)
+    # init_ext.vda 143, 150: the trade a later run reads (GDX_IREBND, GDX_IPRIC), in the same file, only when the run
+    # saves its point in TIMES (spoint_saves): taken from the report when the run wrote it (write.py), else from a
+    # report made here; not for a run with STAGES (its report is by SOW, rptmain.stc)
+    from timesrpt import stochastic
+    if not stochastic.on(env) and spoint_saves(env):
+        tf = os.path.join(out, TRADE_FILE + refpoint.EXT)
+        failed = os.path.join(out, TRADE_FAILED)
+        if os.path.isfile(failed) and os.path.getmtime(failed) >= os.path.getmtime(solution):
+            why = open(failed, encoding="utf-8").read().strip()
+            print(f"  the trade results for later runs (GDX_IREBND, GDX_IPRIC) are not in the point: the report could not "
+                  f"write them ({why})")
+        elif os.path.isfile(tf) and os.path.getmtime(tf) >= os.path.getmtime(solution):     # (this solution's report)
+            pt.update(refpoint.read(tf))
+        else:
+            try:
+                pt.update(trade_from_report(model, solution, env))
+            except Exception as e:                          # (the point is written without them; the log says why)
+                print(f"  the trade results for later runs (GDX_IREBND, GDX_IPRIC) were not computed: {type(e).__name__}: {e}")
+    save(gp, run + "_p", pt)
     # maindrv.mod 121-122: $IF NOT %TIMESED%==0  $IF NOT %TIMESED%==YES $BATINCLUDE wrtbprice.mod
     ed = switch(env, "TIMESED").upper()
     loaded = (json.load(open(pj, encoding="utf-8")) if os.path.isfile(pj) else {}).get("base_prices_from")

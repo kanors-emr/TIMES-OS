@@ -638,3 +638,40 @@ def test_the_duckdb_bound_is_the_one_of_requirements_and_pyproject(T):
     with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as f:
         assert f'"{T.DUCKDB_REQUIREMENT}",' in f.read()
     assert T.version_tuple("2.0.0") >= T.version_tuple("2") > T.version_tuple("1.5.6.dev3")
+
+
+def test_packages_missing_in_the_depot_are_found_without_julia_and_said_in_one_message(T, monkeypatch, tmp_path, capsys):
+    """.julia_env lists the packages, the depot holds them: a package that Julia installed and whose folder is not
+    in the depot (a copied folder, another machine or user, a setup that was interrupted) is named, with the depot
+    and the one thing to do. Packages taken from a folder (TimesEq) and standard libraries are not looked for.
+    Julia's own words for it are recognised, at `using` and for the package of an extension."""
+    env, depot = tmp_path / ".julia_env", tmp_path / "depot"
+    env.mkdir()
+    monkeypatch.setattr(T, "JULIA_ENV", str(env))
+    monkeypatch.setattr(T, "PROG", "times-os")
+    monkeypatch.setattr(T, "ROOT", ROOT)                         # (public/TIMES.py here: the code is beside it only when exported)
+    monkeypatch.setattr(T, "_DEPOT_TOOLS", [])
+    monkeypatch.setenv("JULIA_DEPOT_PATH", str(depot) + os.pathsep)
+    assert T.depot_missing() == (0, [])                         # no environment: nothing to say
+    (env / "Manifest.toml").write_text(
+        '[[deps.Bzip2_jll]]\ngit-tree-sha1 = "a"\nuuid = "1"\n\n[[deps.JuMP]]\ngit-tree-sha1 = "b"\nuuid = "2"\n\n'
+        '[[deps.LinearAlgebra]]\nuuid = "3"\n\n[[deps.TimesEq]]\npath = "../times_eq"\nuuid = "4"\n')
+    assert T.depot_missing() == (2, ["Bzip2_jll", "JuMP"])       # the depot is not there at all
+    (depot / "packages" / "JuMP" / "kSaRf").mkdir(parents=True)
+    (depot / "packages" / "Bzip2_jll").mkdir()                   # the folder of the name, nothing in it
+    assert T.depot_missing() == (2, ["Bzip2_jll"])
+    text = T.not_in_depot_message(T.depot_missing())
+    assert str(depot) in text and "1 of 2 is missing (Bzip2_jll)" in text and text.endswith("times-os setup")
+    assert "instantiate" not in text and ";" not in text
+    (depot / "packages" / "Bzip2_jll" / "x").mkdir()
+    assert T.depot_missing() == (2, [])
+    monkeypatch.delenv("JULIA_DEPOT_PATH")                       # a setup that kept no depot of its own
+    assert "Julia's default depot" in T.not_in_depot_message()
+    assert T.not_in_depot("ERROR: LoadError: ArgumentError: Package Bzip2_jll [6e34b625] is required but does not seem to be installed:")
+    assert T.not_in_depot('ERROR: LoadError: failed to find source of parent package: "StructUtils"')
+    assert T.not_in_depot(T.not_in_depot_message())              # (the preprocessor's message, read back by the runner)
+    assert not T.not_in_depot("ERROR: LoadError: UndefVarError: `x` not defined") and not T.not_in_depot("") and not T.not_in_depot(None)
+    # the verdict and the exit status are those of a setup that is missing, not of a model that failed
+    R = {"case": "c", "verdict": T.setup_missing_verdict(), "setup_missing": True}
+    assert R["verdict"].startswith("ERROR: Julia is not set up") and T.exit_status([R]) == 2
+    assert T.exit_status([{"case": "c", "verdict": "ERROR: Julia stopped in stage 'start': x"}]) == 1

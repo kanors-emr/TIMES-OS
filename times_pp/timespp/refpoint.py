@@ -32,14 +32,16 @@ this implementation. So when a file is not where TIMES looks, it is looked for w
 A file found there is read as one found where TIMES looks (the log names it). With TIMESPP_BASE_FROM_GAMS the run
 reads what GAMS reads, and only where GAMS reads it.
 
-A Parquet file of results is one table: symbol, kind (variable, equation, parameter), dim, d0..d<n> (the labels),
+A Parquet file of results is one table: symbol, kind (variable, equation, parameter, set), dim, d0..d<n> (the labels),
 level (the value of a parameter), marginal.  A parameter record of value 0 is EPS.  One row of kind "written_by" says
-which run wrote the file (d0: the run name, d1: its folder, d2: the time).
+which run wrote the file (d0: the run name, d1: its folder, d2: the time).  The solution point <run>_p also has the
+trade results a later run reads with GDX_IREBND and GDX_IPRIC (RPC_IREIO, MILESTONYR, PAR_IRE, PAR_IPRIC:
+prep/tradeprice.py), which TIMES in GAMS reads from the GDX file of the whole run.
 """
 import os
 
 EXT = ".parquet"
-KINDS = ("variable", "equation", "parameter")
+KINDS = ("variable", "equation", "parameter", "set")
 
 
 def gdxpath(folder):
@@ -233,15 +235,20 @@ def describe(path):
 def note_read(db, path, what):
     """Record on db that the results file path was read, for what, and by whom it was written; say so in the log."""
     info = dict(describe(path), read_for=what)
-    if info["format"] == "GDX":
+    if info["format"] == "GDX" and from_gams():
         info["warning"] = (f"read the GDX file {os.path.basename(path)}, as TIMES in GAMS does: this run is compared with "
                            "a run of TIMES in GAMS, and both start from the results GAMS reads")
+    elif info["format"] == "GDX":
+        info["note"] = (f"read the GDX file {os.path.basename(path)} written by GAMS: the run file names that run, and no "
+                        "results of it written by this implementation were found")
     if not hasattr(db, "earlier_results"):
         db.earlier_results = []
     db.earlier_results.append(info)
     print(f"  {what}: read {info['file']} ({info['format']}, written by {info['written_by']})")
     if info.get("warning"):
         print("  WARNING: " + info["warning"])
+    if info.get("note"):
+        print("  NOTE: " + info["note"])
     return info
 
 
@@ -369,7 +376,9 @@ def _write_gdx(path, symbols, gt, d, by=None):
         dim = len(rows[0]) - 2 if rows else 0
         cols = {f"d{i}": [r[i] for r in rows] for i in range(dim)}
         dom = ["*"] * dim
-        if kind == "parameter":
+        if kind == "set":
+            gt.Set(c, sym, dom, records=pd.DataFrame(cols) if rows else None)
+        elif kind == "parameter":
             v = [r[dim] for r in rows]
             cols["value"] = [gt.SpecialValues.EPS if x == 0 else x for x in v]
             gt.Parameter(c, sym, dom, records=pd.DataFrame(cols) if rows else None)

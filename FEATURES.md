@@ -19,6 +19,12 @@ by the activity, processes without an activity variable, processes turned off by
 value or none (the capacity variables and the emissions of `FLO_SUM` on input flows only). It changes no attribute's
 status.
 
+The trade of an earlier run (`$SET GDX_IREBND <run>`, `$SET GDX_IPRIC <run>`: the trade flows fixed at that run's
+levels and its trade prices in the objective, for a model cut out of a larger one) is supported as TIMES has it,
+with `STAGES` too, and with periods the earlier run does not have. It reads the results a run of this implementation
+writes when its run file saves its solution point (`$SET SPOINT 1`), or the GDX file of a run of TIMES in GAMS (with the GDX reader, `times-os[gdx]`). See the user guide, "Runs
+that read an earlier run".
+
 ## The attributes
 
 By area, as the TIMES declarations group them; each attribute with its domain and the description TIMES gives it.

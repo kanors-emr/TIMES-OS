@@ -361,6 +361,7 @@ def _main(argv, t0, work_db, memory):
         elif db is not None:
             a["status"] = "ok"
             a["earlier_results"] = getattr(db, "earlier_results", [])    # the results of earlier runs read (refpoint.py)
+            a["trade_not_found"] = getattr(db, "trade_not_found", [])    # GDX_IREBND, GDX_IPRIC naming no file (tradeprice.py)
             if getattr(db, "mlf_calibration", None):
                 a["mlf_calibration"] = db.mlf_calibration               # TIMES-MACRO MLF (prep/mlf.py _calibrate)
             t1 = time.time()
