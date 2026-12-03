@@ -60,7 +60,10 @@ end
 
 A solver given the model directly (`solve_mosek_direct!`), without JuMP's copy of it beside the solver's: the bounds of every
 column and row, and which bounds a column has (for its reduced cost), are read from JuMP's copy first. Columns by
-MOI index: `lo`, `up`, `has` (bit 1 lower bound, 2 upper, 4 fixed); rows in the order of `m.rows` and their refs.
+MOI index value: `lo`, `up`, `has` (bit 1 lower bound, 2 upper, 4 fixed); rows in the order of `m.rows` and their refs.
+The index values of the columns are not 1 to their number: the variables that no row uses are deleted after the build
+(`drop_unused!`) and the others keep theirs, so the vectors go up to the largest (as `column_bounds`), with a slot
+unused for each deleted column.
 """
 struct Handed
     lo::Vector{Float64}
@@ -72,9 +75,10 @@ end
 
 function Handed(m::Model)
     jm = m.jump
-    n = JuMP.num_variables(jm)
+    xs = JuMP.all_variables(jm)
+    n = maximum((JuMP.index(x).value for x in xs); init = 0)      # not num_variables: a deleted column leaves a gap
     lo, up, has = fill(-Inf, n), fill(Inf, n), zeros(UInt8, n)
-    for x in JuMP.all_variables(jm)
+    for x in xs
         i = JuMP.index(x).value
         if JuMP.is_fixed(x)
             lo[i] = up[i] = JuMP.fix_value(x); has[i] = 0x04

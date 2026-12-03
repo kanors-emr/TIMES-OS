@@ -77,6 +77,133 @@ def cleared(sym, rows, dim, no_rt):
     return out
 
 
+# A run with STAGES (a tradeoff analysis too): solve.stp fixes the variables of every SOW in the fixed periods at the
+# loaded levels of the deterministic variables (%VAR% is VAS, %SOW% is ,SOW), solve.stp 200-233:
+#     %VAR%_ACT.FX(RTP_VINTYR(R,V,BACKWARD(T),P),S%SOW%)$(PRC_TS(R,P,S)) = VAR_ACT.L(R,V,T,P,S);
+#     (and FLO, IRE, SIN, SOUT, UPS, UPT, UDP, COMNET, COMPRD, ELAST, DAM, SCAP, BLND alike)
+#     %VAR%_NCAP.FX(R,BACKWARD(T),P%SOW%)$RP(R,P) = MAX(EPS,VAR_NCAP.L(R,T,P));
+# and after the solve (325)  %VAR%_NCAP.L(R,T,P%SOW%)$((%VAR%_NCAP.L(R,T,P%SOW%) EQ 0)$%VAR%_NCAP.L(R,T,P%SOW%)) = 0;
+# A fixed column the model does not have keeps that level (.FX sets .L), with no marginal; the stochastic report reads
+# it (rptmain.stc, VAS_x.L). BACKWARD(T) is NO_RT of the region (solve.stp 199, 113).
+# name: (position of the region, position of the period) in the key of VAR_x
+STOCH_FIXED = {"VAR_ACT": (0, 2), "VAR_FLO": (0, 2), "VAR_IRE": (0, 2), "VAR_SIN": (0, 2), "VAR_SOUT": (0, 2),
+               "VAR_UPS": (0, 2), "VAR_UPT": (0, 2), "VAR_UDP": (0, 2), "VAR_COMNET": (0, 1), "VAR_COMPRD": (0, 1),
+               "VAR_ELAST": (0, 1), "VAR_DAM": (0, 1), "VAR_NCAP": (0, 1), "VAR_SCAP": (0, 2), "VAR_BLND": (0, 1)}
+
+
+# solve.stp 28-33, before the step, with STAGES (%EQ% is ES, %SWT% is ,SW_T(T,SOW): every pair of SW_T, T free there):
+#     %EQ%G_COMBAL.M(RTC,S%SWT%) $= EQG_COMBAL.M(RTC,S);
+#     %EQ%E_COMBAL.M(RTC,S%SWT%) $= EQE_COMBAL.M(RTC,S);
+#     %EQ%_PEAK.M(RTC,S%SWT%)    $= EQ_PEAK.M(RTC,S);
+# the rows the solves have are replaced by them; the others keep the loaded marginal (the fixed periods)
+STOCH_MARGINALS = {"EQG_COMBAL": "ESG_COMBAL", "EQE_COMBAL": "ESE_COMBAL", "EQ_PEAK": "ES_PEAK"}
+# solve.stp 326-329, after the solve:  %VAR%_NCAP.M(R,T,P%SOW%)$NO_RT(R,T) = 0;  (and ACT, FLO, IRE)
+STOCH_NO_MARGINAL = {"VAR_NCAP": (0, 1), "VAR_ACT": (0, 2), "VAR_FLO": (0, 2), "VAR_IRE": (0, 2)}
+
+
+def _model_rows(model, name):
+    """The rows of a table of the model (model.db3, or the folder model_parquet); [] when it has none."""
+    if os.path.isdir(model):
+        f = os.path.join(model, name + ".parquet")
+        if not os.path.isfile(f):
+            return []
+        import duckdb
+        con = duckdb.connect()
+        try:
+            return con.execute(f"select * from read_parquet('{f.replace(chr(92), '/')}')").fetchall()
+        finally:
+            con.close()
+    con = sqlite3.connect(model)
+    try:
+        if not con.execute("select 1 from sqlite_master where name = ?", [name]).fetchone():
+            return []
+        return con.execute(f'select * from "{name}"').fetchall()
+    finally:
+        con.close()
+
+
+def _stochastic(con, have, loaded, no_rt, model):
+    """A run with STAGES (VAS_ tables in the solution; nothing otherwise): the levels of the fixed periods of every SOW
+    (STOCH_FIXED) and the loaded marginals of the rows the solves do not have (STOCH_MARGINALS) added; the marginals
+    of STOCH_NO_MARGINAL in the fixed periods set to 0."""
+    vas = {k: v for k, v in have.items() if k.startswith("VAS_")}
+    if not vas:
+        return {}
+    up = lambda x: str(x).upper()
+    sows = sorted({up(r[0]) for r in _model_rows(model, "SOW")})
+    if not sows:
+        for name, _kind, d in vas.values():
+            if d:
+                sows = sorted(set(sows) | {up(r[0]) for r in con.execute(f'select distinct "d{d - 1}" from "{name}"')})
+    added = {}
+
+    def keys(name, d):
+        cols = ", ".join(f'"d{i}"' for i in range(d))
+        return {tuple(up(x) for x in r) for r in con.execute(f'select {cols} from "{name}"')}
+
+    for sym, (rp, tp) in STOCH_FIXED.items():
+        kind, rows = loaded.get(sym, (None, None))
+        target = vas.get("VAS_" + sym[4:])
+        if kind != "variable" or not rows or target is None:
+            continue
+        name, _k, d = target
+        dim = len(rows[0]) - 2
+        if d != dim + 1:
+            continue
+        there = keys(name, d)
+        new = []
+        for r in rows:
+            k = tuple(r[:dim])
+            if (up(k[rp]), up(k[tp])) not in no_rt:
+                continue
+            lev = r[dim]
+            if not lev:                      # NCAP: MAX(EPS,0) is EPS, which 325 sets to 0; the others: 0
+                continue
+            for w in sows:
+                if tuple(up(x) for x in k) + (w,) not in there:
+                    new.append(k + (w, lev, 0.0, lev, lev))
+        if new:
+            con.executemany(f'insert into "{name}" values ({",".join("?" * (d + 4))})', new)
+            added[name] = added.get(name, 0) + len(new)
+    sw_t = sorted({(up(r[0]), up(r[1])) for r in _model_rows(model, "SW_T")})
+    rtc = {tuple(up(x) for x in r[:3]) for r in _model_rows(model, "RTC")}
+    for sym, es in STOCH_MARGINALS.items():
+        kind, rows = loaded.get(sym, (None, None))
+        if kind != "equation" or not rows or not sw_t:
+            continue
+        dim = len(rows[0]) - 2
+        if es in have:
+            name, _k, d = have[es]
+            if d != dim + 2:
+                continue
+            there = keys(name, d)
+        else:
+            name, d, there = es, dim + 2, set()
+            cols = "".join(f'"d{i}" TEXT, ' for i in range(d))
+            con.execute(f'create table "{name}" ({cols}level REAL, marginal REAL, lower REAL, upper REAL)')
+            con.execute("insert into __symbols values (?,?,?)", (name, "equation", d))
+        new = []
+        for r in rows:
+            k, m = tuple(r[:dim]), r[dim + 1]
+            if not m or tuple(up(x) for x in k[:3]) not in rtc:
+                continue
+            for t, w in sw_t:
+                if tuple(up(x) for x in k) + (t, w) not in there:
+                    new.append(k + (t, w, 0.0, m, None, None))
+        if new:
+            con.executemany(f'insert into "{name}" values ({",".join("?" * (d + 4))})', new)
+            added[name] = added.get(name, 0) + len(new)
+    for sym, (rp, tp) in STOCH_NO_MARGINAL.items():
+        target = vas.get("VAS_" + sym[4:])
+        if target is None or not target[2]:
+            continue
+        name = target[0]
+        zero = [i for i, a, b in con.execute(f'select rowid, "d{rp}", "d{tp}" from "{name}" where marginal <> 0')
+                if (up(a), up(b)) in no_rt]
+        con.executemany(f'update "{name}" set marginal = 0 where rowid = ?', [(i,) for i in zero])
+    return added
+
+
 def under(solution, point, model):
     """Add to solution.db3 the records of the results file `point` that it does not have, less what TIMES clears
     (the fixed periods from `model`).  -> {symbol: records added}; {} when it was done before (the mark __loaded_point)."""
@@ -87,7 +214,8 @@ def under(solution, point, model):
             return {}
         have = {n.upper(): (n, k, d) for n, k, d in con.execute("select name, kind, dim from __symbols")}
         added = {}
-        for sym, (kind, rows) in sorted(refpoint.read(point).items()):
+        loaded = refpoint.read(point)
+        for sym, (kind, rows) in sorted(loaded.items()):
             if kind not in ("variable", "equation") or not rows:
                 continue
             dim = len(rows[0]) - 2
@@ -114,6 +242,7 @@ def under(solution, point, model):
             if new:
                 con.executemany(f'insert into "{name}" values ({",".join("?" * (dim + 4))})', new)
                 added[name] = len(new)
+        added.update(_stochastic(con, have, loaded, no_rt, model))
         # the mark: the file, and for each symbol the records added (they are the last rows of its table)
         con.execute(f"create table {MARK} (file TEXT, symbol TEXT, records INTEGER)")
         con.executemany(f"insert into {MARK} values (?,?,?)", [(os.path.abspath(point), n, k) for n, k in added.items()] or

@@ -2,8 +2,11 @@
 """Write the Veda result files of a run: <scenario>.vd, .vde and .vds.
 
     python -m timesrpt.write <model.db3> <solution.db3> <out folder> <scenario> <TIMES source | -> [<preprocess.json>]
+    python -m timesrpt.write --merge-into <solution.db3> <solution of solve 1> <solution of solve 2> ...
 
 "-" for the TIMES source: the files of TIMES v4.9.8 carried with the port (times_pp/timespp/times_src).
+--merge-into (a tradeoff analysis, S_UCOBJ): the solutions of its solves, in the order solved, are merged into
+<solution.db3> as TIMES merges them (stochastic.merge_solutions); the report then reads that file.
 
 model.db3 is what times_pp writes, solution.db3 what times_eq writes (or a GAMS GDX converted to SQLite). The three
 files go to <out folder>/<scenario>.vd/.vde/.vds; Veda imports them as a scenario next to the GAMS one. The
@@ -114,6 +117,10 @@ def write_stochastic(model, solution, out, scenario, src, env, t0):
 
 
 def main(argv):
+    if argv[:1] == ["--merge-into"] and len(argv) > 2:
+        stochastic.merge_solutions(argv[2:], argv[1])
+        print(f"  merged the solutions of the {len(argv) - 2} solves into {argv[1]}")
+        return 0
     if len(argv) < 5:
         print(__doc__)
         return 2

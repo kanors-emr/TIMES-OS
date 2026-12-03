@@ -447,10 +447,13 @@ solve with its size and objective, and a run compared with GAMS compares them so
 entry by entry is that of the first solve. An objective held at its optimum makes the later solves numerically
 hard: two solvers that agree on one solve to nine digits can differ in the next in the sixth, and HiGHS's simplex
 can end such a solve without a solution (its interior point code with crossover is then tried once; `--lp cplex`
-solves them with CPLEX). Not covered yet: the analysis in two phases (`S_UCOBJ` without `S_UCOBJ('OBJ1','1')`, or
-with it given as EPS), a SOW without an objective of its own, deviation bounds on other user constraints, the
-tradeoff analysis with `SENSIS` or `SPINES`, and the Veda result files of a tradeoff run (the solution of each
-solve is written as `solution~<SOW>.db3`).
+solves them with CPLEX). The Veda result files of a tradeoff run (`<run>_julia.vd`, `.vde`, `.vds`) are those of a
+stochastic run, with the dimension `Sow`, as TIMES writes them: the solves are merged in the order solved (a row or
+column has the values of the last solve that has it; `solution.db3`, beside the solution of each solve in
+`solution~<SOW>.db3`), and every SOW is reported from it. The results later runs read (the solution point
+`<run>_p`, the base prices) are not written for a tradeoff run. Not covered yet: the analysis in two phases
+(`S_UCOBJ` without `S_UCOBJ('OBJ1','1')`, or with it given as EPS), a SOW without an objective of its own, deviation
+bounds on other user constraints, and the tradeoff analysis with `SENSIS` or `SPINES`.
 
 `GDX_IREBND` and `GDX_IPRIC` (the trade of an earlier run) hold in a stochastic run as in a run without `STAGES`: see
 "Runs that read an earlier run".

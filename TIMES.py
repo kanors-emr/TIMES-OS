@@ -3057,16 +3057,26 @@ def one_case(folder, out_root, o, case=None):
     pp_done()
     sol = os.path.join(out, "solution.db3")
     # (a SENSIS run: the solution of each solve in solution~<w>.db3, which the report reads SOW by SOW)
-    # (a tradeoff analysis, S_UCOBJ: the solution of each solve likewise, under the names of the stochastic model; its
-    # Veda result files are not written yet)
+    # (a tradeoff analysis, S_UCOBJ: the solution of each solve likewise, under the names of the stochastic model;
+    # they are merged into solution.db3 in the order solved, as TIMES merges them (SOLVEOPT=MERGE), and the report
+    # reports every SOW from it with rptmain.stc, as for a stochastic run. The results later runs read are not written for it)
     tradeoff = bool(J and J.get("steps") and J["steps"][0].get("tradeoff"))
     sensis_sols = J and J.get("steps") and J["steps"][0].get("sow") and not tradeoff and all(s.get("solution_file") for s in J["steps"])
-    if tradeoff and o["report"] and J.get("objective") is not None:
-        notes.append("the Veda result files (.vd) of a tradeoff analysis are not written yet: the solution of each solve is in "
-                     "solution~<SOW>.db3 (levels, marginals and bounds by GAMS name)")
+    tradeoff_sols = [s["solution_file"] for s in J["steps"]] if tradeoff and all(s.get("solution_file") for s in J["steps"]) else []
+    if tradeoff and J.get("objective") is not None:
+        notes.append("a tradeoff analysis: the results later runs read (the solution point <run>_p, the base prices) are not "
+                     "written for it")
+        if tradeoff_sols:
+            code, _, t = call([pp_exe, os.path.join(ROOT, "times_rpt", "timesrpt", "write.py"), "--merge-into", sol] + tradeoff_sols,
+                              cwd=ROOT, log=os.path.join(out, "merge.log"), timeout=o["pp_limit"], echo="    ")
+            R["timings"]["merge_solutions"] = round(t, 1)
+            if code and os.path.exists(sol):
+                os.remove(sol)
+            code and notes.append("the solutions of the solves were not merged (merge.log): no solution.db3, no Veda result files")
     # a run with FIXBOH: the levels and marginals of the loaded point that the model of the run does not have (the
     # equations of the fixed periods, the variables in none of its rows) stay as loaded in TIMES, and its reports and
-    # its solution point have them. Here they are put under the solution before both are written (loadedpoint.py)
+    # its solution point have them. Here they are put under the solution before both are written (loadedpoint.py; with
+    # STAGES also the levels of every SOW in the fixed periods)
     fixed = [e for e in R.get("earlier_results_read") or [] if str(e.get("read_for", "")).startswith("FIXBOH")]
     if fixed and J and J.get("objective") is not None and os.path.exists(sol):
         code, _, t = call([pp_exe, os.path.join(ROOT, "times_rpt", "timesrpt", "loadedpoint.py"), sol, fixed[-1]["file"], model_tables(out)],
@@ -3091,7 +3101,7 @@ def one_case(folder, out_root, o, case=None):
     # --- the results later runs read (maindrv.mod 121-123), in the run folder's GAMSSAVE (or the run folder), as TIMES
     #     writes them: the solution point <run>_p after every solve (TIMES: with SPOINT; a run of TIMES in GAMS writes
     #     the whole run with GDX= on its command line), the base prices with TIMESED NO (<run>_DP, com_bprice)
-    if J and J.get("objective") is not None and os.path.exists(sol):
+    if J and J.get("objective") is not None and os.path.exists(sol) and not tradeoff:
         rn = run_name(run_text) or os.path.splitext(os.path.basename(run_file))[0]
         print(f"[{case}] writing the results later runs read ({rn}_p, {rn}_DP) ...", flush=True)
         code, _, t = call([pp_exe, os.path.join(ROOT, "times_rpt", "timesrpt", "results.py"), model_tables(out), sol, out, folder, rn, pj],

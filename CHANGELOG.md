@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.6.1 (December 2026): `--lp` on a model with columns no equation uses; the Veda result files of a tradeoff analysis
+
+No package is added, so `python TIMES.py setup` is not needed after updating. The equation module changed: the
+first run after updating compiles it again (about 5 minutes, once).
+
+#### Solving with `--lp`
+
+- A model with columns that no equation uses (they are left out of the linear program, as GAMS leaves them out)
+  stopped after it was built when it was solved with `--lp` (GAMS's CPLEX, or another LP solver through GAMS) or
+  with MOSEK: `BoundsError` in `TimesEq.Handed`, before the solver started. What is kept to read the solution back
+  was sized by the number of columns and looked up by the columns' numbers, which have a gap where such a column
+  was left out; it now goes up to the largest number.
+  `TIMES_LP_DIRECT=0` (JuMP hands the model to the solver) did not have the error, and gives the same optimum.
+
+#### Tradeoff analysis
+
+- A tradeoff analysis run (`S_UCOBJ`, the multiphase form) writes its Veda result files (`<run>_julia.vd`, `.vde`,
+  `.vds`), as TIMES does: those of a stochastic run (`times2veda_stc.vdd`, the dimension `Sow`), every SOW reported
+  from the solves merged in the order solved (`SOLVEOPT=MERGE`: a row or column has the values of the last solve
+  that has it), each SOW with the probability EPS. The merged solution is written as `solution.db3`, beside the
+  solution of each solve in `solution~<SOW>.db3`. They were not written. The results later runs read (`<run>_p`, the
+  base prices) are still not written for a tradeoff run.
+- A run with `STAGES` and `FIXBOH` (a tradeoff analysis or a stochastic run) reports the fixed periods as TIMES does:
+  the stochastic columns of every SOW there take the levels of the earlier run, the marginals of the commodity
+  balances and of the peak rows are those of the earlier run for every SOW, and the marginals of the fixed columns
+  are 0. They were missing from the Veda files, or not those of TIMES.
+
 ## 1.6.0 (December 2026): the trade of an earlier run in a run on its own (`GDX_IREBND`, `GDX_IPRIC`); "run setup" when Julia's packages are missing
 
 No package is added, so `python TIMES.py setup` is not needed after updating, and the equation module did not

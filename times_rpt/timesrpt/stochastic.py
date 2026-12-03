@@ -153,6 +153,15 @@ class Tree:
         self.sw_t = [(up(y), up(w)) for y, w in t["SW_T"]]
         norm = float(t["SW_NORM"][0][0]) if t["SW_NORM"] else 0.0
         phase = float(t["SW_PHASE"][0][0]) if t["SW_PHASE"] else 0.0
+        # a tradeoff analysis (S_UCOBJ: stages.stc 56 sets SW_PHASE = -9, solve.stc its phase): after its solves
+        #     IF(SW_PHASE,SW_PROB(SOW) = EPS);   (solve.stc 103)
+        # every SOW is reported (LOOP(SOW$SW_PROB(SOW)): EPS is there), and with a probability of EPS: SW_PROB of 0
+        # here, each SOW in `eps`
+        self.tradeoff = bool(phase)
+        self.eps = set()
+        if self.tradeoff:
+            self.prob = {w: 0.0 for w in self.sow}
+            self.eps = set(self.sow)
         # SW_UNPB(SW_T(T,W))=POWER(SW_TPROB(T,W)/SW_NORM,1$SW_PHASE-1); SW_UNPC(T,W) $= SW_UNPB(T,W);
         # SW_UNPB('0',W)=POWER(SW_PROB(W)/SW_NORM,1$SW_PHASE-1$SW_PROB(W));
         self.unpb, self.unpc = {}, {}
@@ -163,7 +172,7 @@ class Tree:
                 self.unpc[(y, w)] = v
         for w in self.sow:
             p = self.prob.get(w, 0.0)
-            self.unpb[("0", w)] = _power(p / norm if norm else 0.0, (1 if phase else 0) - (1 if p else 0))
+            self.unpb[("0", w)] = _power(p / norm if norm else 0.0, (1 if phase else 0) - (1 if p or w in self.eps else 0))
         self.s_com_tax = [tuple(up(x) for x in r[:-1]) + (float(r[-1]),) for r in t["S_COM_TAX"]]
         self.obj_sic = [(up(r), up(y), up(p), up(w), float(v)) for r, y, p, w, v in t["OBJ_SIC"]]
         self.ffcs = [tuple(up(x) for x in r[:-1]) + (float(r[-1]),) for r in t["RTP_FFCS"]]
@@ -298,6 +307,54 @@ def sensis_solution(solution, w):
     """The solution file of the solve of SOW w of a SENSIS run: <solution>~<w>.<ext>."""
     base, ext = os.path.splitext(solution)
     return f"{base}~{w}{ext}"
+
+
+def merge_solutions(files, out):
+    """The solution of a tradeoff analysis (S_UCOBJ) as TIMES holds it when it reports: the solves one after the other,
+    each merged into the variables and equations of the run (solve.stc 31, before the solves):
+
+        OPTION SOLVEOPT=MERGE;
+
+    so a row or column takes the level, marginal and bounds of the last solve that has it. The model of a SOW is that
+    of the SOW alone (VAS_x(..,W), ES_x(..,W) of its W), but its rows EQ_EXPOBJ hold VAS_UC('OBJ1',WW) of the SOWs
+    solved before it: those take the values of the last solve. `files`, the solution of each solve in the order
+    solved (each holds every row and column of its model, zeros too), are merged into the SQLite file `out`, in the
+    layout of a solution file. rptmain.stc then reports every SOW from it (solve.stc 103: SW_PROB(SOW) = EPS)."""
+    import sqlite3
+    if os.path.exists(out):
+        os.remove(out)
+    con = sqlite3.connect(out)
+    try:
+        made, symbols = set(), {}
+        con.execute("create table __steps (step INTEGER, year INTEGER, window TEXT, rows INTEGER, columns INTEGER, "
+                    "nonzeros INTEGER, status TEXT, objective REAL, seconds REAL)")
+        for f in files:
+            con.execute("attach database ? as s", (f,))
+            try:
+                for name, kind, dim in con.execute("select name, kind, dim from s.__symbols").fetchall():
+                    symbols.setdefault(name, (kind, dim))
+                    q = '"' + name.replace('"', '""') + '"'
+                    if name not in made:
+                        con.execute(f"create table {q} as select * from s.{q} where 0")
+                        if dim:
+                            keys = ", ".join(f'"d{i}"' for i in range(dim))
+                            con.execute(f'create unique index "{name.replace(chr(34), "")}__key" on {q} ({keys})')
+                        made.add(name)
+                    if not dim:                      # a scalar (objZ): the last solve's
+                        con.execute(f"delete from {q}")
+                    con.execute(f"insert or replace into {q} select * from s.{q}")
+                have = {r[0] for r in con.execute("select name from s.sqlite_master where type = 'table'")}
+                if "__steps" in have:
+                    con.execute("insert into __steps select * from s.__steps")
+            finally:
+                con.commit()
+                con.execute("detach database s")
+        con.execute("create table __symbols (name TEXT, kind TEXT, dim INTEGER)")
+        con.executemany("insert into __symbols values (?, ?, ?)", [(n, k, d) for n, (k, d) in symbols.items()])
+        con.commit()
+    finally:
+        con.close()
+    return out
 
 
 def deterred(env):
@@ -545,7 +602,7 @@ def sow_reports(model, solution, env, wanted, ctl_env=None):
         y1 = min((y for y, _w in tree.sw_t), key=lambda y: int(y) if y.isdigit() else 0)
         sows = sorted({w for y, w in tree.sw_t if y == y1}, key=lambda w: int(w) if w.isdigit() else 0)
     else:
-        sows = ["1"] if det else [w for w in tree.sow if tree.prob.get(w)]
+        sows = ["1"] if det else [w for w in tree.sow if tree.prob.get(w) or w in tree.eps]
     for k, w in enumerate(sows):
         if k:
             db = DB()

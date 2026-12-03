@@ -52,3 +52,5 @@ solution = get(ENV, "TIMESEQ_DEMOS012_SOLUTION", joinpath(DEMOS012, "gams_soluti
     same_as_gams(f, solution, GAMS_ROWS, GAMS_COLUMNS, GAMS_NONZEROS, GAMS_OBJECTIVE)
 end
 
+include("handed.jl")
+
