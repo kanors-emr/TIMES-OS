@@ -1,6 +1,9 @@
 # TIMES Open Stack (TIMES-OS)
 
 [![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](https://github.com/kanors-emr/TIMES-OS/blob/main/LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/kanors-emr/TIMES-OS.svg)](https://github.com/kanors-emr/TIMES-OS/releases/latest)
+[![GitHub Stars](https://img.shields.io/github/stars/kanors-emr/TIMES-OS.svg)](https://github.com/kanors-emr/TIMES-OS/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/kanors-emr/TIMES-OS.svg)](https://github.com/kanors-emr/TIMES-OS/forks)
 
 An open-source MIRROR of TIMES, the energy system model generator of IEA-ETSAP. The mirror is the `main` branch. It
 follows the official TIMES and adds nothing of its own, and its promise is open use: the model TIMES in GAMS gives,
