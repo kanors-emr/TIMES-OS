@@ -13,8 +13,9 @@ TIMES itself goes on being developed where it always has been, in GAMS, under IE
 and each official release of TIMES is taken into it. Today that is v4.9.8.
 
 `main` also grows beyond the official TIMES, with additions of its own. Each addition is switched off unless a model
-asks for it, so a model that uses none gets exactly the model TIMES in GAMS gives. The first additions are in
-development, and this release has none yet.
+asks for it, so with the default settings `main` is the full mirror of the official TIMES it has always been: a model
+that uses no addition gets exactly the model TIMES in GAMS gives. The first additions are in development, and this
+release has none yet.
 
 The repository is a complete TIMES in Python and Julia, open under the GPL, and a fork of it is a sound place to
 begin independent work, wherever that work leads and however far from TIMES.

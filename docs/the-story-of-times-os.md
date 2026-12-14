@@ -83,7 +83,7 @@ With a precise reference and someone who knows the model, one person can now por
 faithfully, work that used to take a team years. I believe this is how serious scientific software will be carried forward from now on. It
 is checked the same way whoever writes it.
 
-## What it means
+## What it meant until December 2026
 
 TIMES-OS is a mirror, not a replacement. TIMES in GAMS, maintained under ETSAP, remains the reference, and ETSAP keeps
 authority over the formulation and its releases. The main branch of TIMES-OS follows a declared official release and
@@ -100,7 +100,7 @@ What comes next:
 - **The open solver on large models.** HiGHS handles the sizes most people start with; making it solve production-size
   TIMES models is the next frontier, and the work has started.
 
-## December 2026: beyond the mirror
+## December 2026: still the full mirror, and more
 
 *Added in December 2026.*
 
@@ -108,10 +108,12 @@ The mirror was the right first step. Teams now run their models on it, and the t
 It also made something else possible: a complete, verified TIMES in an open environment is a place where the
 framework itself can be developed further.
 
-So the scope of the main branch has changed. The official TIMES is now its starting point. The main branch keeps
-everything the official TIMES has, follows each official release, and builds the same model as TIMES in GAMS for
-every model that uses nothing more. On top of that it will carry additions of its own, each switched off unless a
-model asks for it.
+So the main branch now does more, and the mirror loses nothing. It still follows the official TIMES as before: it
+keeps everything the official TIMES has, takes in each official release, and builds the same model as TIMES in GAMS.
+What has changed is that it is now free to grow beyond the reference, with additions of its own. Each addition is
+switched off unless a model asks for it, so with the default settings TIMES-OS is the full mirror it was in November,
+and every model that uses no addition gets exactly the model TIMES in GAMS gives. The mirror is not diluted; it is
+enhanced.
 
 TIMES-OS goes forward as an independent project of KanORS-EMR. What a TIMES user was promised in November holds
 unchanged: the same files in, the same model and results out.

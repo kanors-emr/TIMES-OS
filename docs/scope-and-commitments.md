@@ -35,7 +35,8 @@ uses nothing beyond TIMES the engine is a choice.
 
 **TIMES-OS additions, on top.** `main` also takes features the official TIMES does not have. Each addition has a
 documented formulation and test cases of its own, and is switched off unless a model asks for it. An addition never
-changes the model built for a run that does not use it, and every release checks this on the open reference models.
+changes the model built for a run that does not use it, and every release checks this on the open reference models:
+with the additions switched off, as they are by default, `main` is the complete mirror of the official TIMES.
 KanORS-EMR decides which additions `main` takes. An addition may be offered to IEA-ETSAP for TIMES itself, and that
 is no condition for having it here.
 

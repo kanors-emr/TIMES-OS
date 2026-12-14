@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.1 (December 2026): still the full mirror, with the additions switched off
+
+No code changed: `python TIMES.py setup` is not needed after updating, and every model builds and solves as with
+1.7.0.
+
+- `docs/the-story-of-times-os.md`: "What it means" is now "What it meant until December 2026", its text unchanged, so
+  that it no longer reads as the present scope. The December section, now "December 2026: still the full mirror, and
+  more", says that `main` still follows each official release of TIMES and, with the additions switched off (the
+  default), is the full mirror it was; the one change is that it is free to grow beyond it.
+- `README.md`, `docs/scope-and-commitments.md`: the same, said in a sentence each.
+
 ## 1.7.0 (December 2026): an enhanced vision for TIMES-OS, fully including, but not limited to, the ETSAP TIMES framework
 
 No code changed: `python TIMES.py setup` is not needed after updating, and every model builds and solves as with
