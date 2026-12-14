@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.0 (December 2026): an enhanced vision for TIMES-OS, fully including, but not limited to, the ETSAP TIMES framework
+
+No code changed: `python TIMES.py setup` is not needed after updating, and every model builds and solves as with
+1.6.1.
+
+#### Scope and documents
+
+- **The scope of `main` has changed** (`README.md`, `docs/scope-and-commitments.md`, `CONTRIBUTING.md`). The official
+  TIMES is the starting point: `main` keeps everything it has, follows each official release and builds the same
+  model as TIMES in GAMS. It now also takes additions of its own, features the official TIMES does not have, each
+  switched off unless a model asks for it. A model that uses none gets exactly the model TIMES in GAMS gives. This
+  release has no addition yet, and nothing changes in how a model runs.
+- **The README shows the latest release, stars and forks** (`README.md`). Contributed by Ravinder Singh Chauhan, with
+  thanks.
+
 ## 1.6.1 (December 2026): `--lp` on a model with columns no equation uses; the Veda result files of a tradeoff analysis
 
 No package is added, so `python TIMES.py setup` is not needed after updating. The equation module changed: the

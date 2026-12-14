@@ -99,9 +99,22 @@ What comes next:
   agreement for themselves.
 - **The open solver on large models.** HiGHS handles the sizes most people start with; making it solve production-size
   TIMES models is the next frontier, and the work has started.
-- **ETSAP.** TIMES-OS was built independently, and I hope it will not stay that way. A toolchain that a community
-  relies on should rest on the institution behind TIMES, not on one person's conviction. I hope ETSAP will take
-  TIMES-OS under its umbrella.
+
+## December 2026: beyond the mirror
+
+*Added in December 2026.*
+
+The mirror was the right first step. Teams now run their models on it, and the two needs it was built for are met.
+It also made something else possible: a complete, verified TIMES in an open environment is a place where the
+framework itself can be developed further.
+
+So the scope of the main branch has changed. The official TIMES is now its starting point. The main branch keeps
+everything the official TIMES has, follows each official release, and builds the same model as TIMES in GAMS for
+every model that uses nothing more. On top of that it will carry additions of its own, each switched off unless a
+model asks for it.
+
+TIMES-OS goes forward as an independent project of KanORS-EMR. What a TIMES user was promised in November holds
+unchanged: the same files in, the same model and results out.
 
 I helped build TIMES thirty years ago. I want it to be usable by anyone, anywhere, who wants to model an energy
 system seriously, for the next thirty.

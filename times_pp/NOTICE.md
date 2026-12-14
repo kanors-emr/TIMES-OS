@@ -15,7 +15,7 @@ General Public License (file `LICENSE`) for more details.
 ## Derived from TIMES
 
 `times_pp` restates the preprocessor of the TIMES model generator, version 4.9.8, in Python. Each block quotes the
-GAMS statements it replaces. Where this work and TIMES differ, TIMES is right.
+GAMS statements it replaces. Where this work and TIMES differ on what TIMES has, TIMES is right.
 
 > The Integrated MARKAL-EFOM System - TIMES
 > Copyright (C) 2000-2025 IEA Energy Technology Systems Analysis Programme (ETSAP)

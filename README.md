@@ -5,16 +5,19 @@
 [![GitHub Stars](https://img.shields.io/github/stars/kanors-emr/TIMES-OS.svg)](https://github.com/kanors-emr/TIMES-OS/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/kanors-emr/TIMES-OS.svg)](https://github.com/kanors-emr/TIMES-OS/forks)
 
-An open-source MIRROR of TIMES, the energy system model generator of IEA-ETSAP. The mirror is the `main` branch. It
-follows the official TIMES and adds nothing of its own, and its promise is open use: the model TIMES in GAMS gives,
-running on your machine with no surprises in getting it there.
+An open-source implementation of TIMES, the energy system model generator of IEA-ETSAP, and a platform that builds on
+it. The official TIMES is the starting point: `main` holds everything it has, and its promise is open use, the model
+TIMES in GAMS gives, running on your machine with no surprises in getting it there.
 
-TIMES itself goes on being developed where it always has been, in GAMS, under IEA-ETSAP, and that is expected to
-continue. This mirror is alive. `main` follows that work, and each official release of TIMES is taken into it. Today
-that is v4.9.8.
+TIMES itself goes on being developed where it always has been, in GAMS, under IEA-ETSAP. `main` follows that work,
+and each official release of TIMES is taken into it. Today that is v4.9.8.
 
-That discipline belongs to `main` alone. The repository is also a complete TIMES in Python and Julia, open under the
-GPL, and a fork of it is a sound place to begin independent work, wherever that work leads and however far from TIMES.
+`main` also grows beyond the official TIMES, with additions of its own. Each addition is switched off unless a model
+asks for it, so a model that uses none gets exactly the model TIMES in GAMS gives. The first additions are in
+development, and this release has none yet.
+
+The repository is a complete TIMES in Python and Julia, open under the GPL, and a fork of it is a sound place to
+begin independent work, wherever that work leads and however far from TIMES.
 
 ## What it is
 
@@ -126,7 +129,10 @@ Everything in the [user guide](https://github.com/kanors-emr/TIMES-OS/blob/main/
 - **TIMES with no licence to start.** Students, universities and government teams can run TIMES models, and teach
   with them, without a software licence.
 - **No disruption.** Keep developing where you work today, and deliver on open source: the same files in, the same
-  model and results out as TIMES in GAMS, which stays the reference. The engines are fully swappable.
+  model and results out as TIMES in GAMS, the reference for everything TIMES has. For a model that uses no TIMES-OS
+  addition, the engines are fully swappable.
+- **More than TIMES, when you want it.** Additions developed for TIMES-OS run on the same engine, each switched off
+  unless a model asks for it.
 
 ## Documentation
 
@@ -135,7 +141,7 @@ Everything in the [user guide](https://github.com/kanors-emr/TIMES-OS/blob/main/
 | [User guide](https://github.com/kanors-emr/TIMES-OS/blob/main/docs/user-guide.md) | Installing and running; the verdicts; results and result folders; every option; the model reduction; runs that read an earlier run; TIMES-MACRO (MLF); stochastic runs |
 | [Verification](https://github.com/kanors-emr/TIMES-OS/blob/main/docs/verification.md) | How agreement with TIMES in GAMS is checked; comparing a model of your own, step by step; the open reference models |
 | [`FEATURES.md`](https://github.com/kanors-emr/TIMES-OS/blob/main/FEATURES.md) | Every TIMES input attribute and whether it is supported |
-| [Scope and commitments](https://github.com/kanors-emr/TIMES-OS/blob/main/docs/scope-and-commitments.md) | What `main` follows; what is taken on it; KanORS-EMR's commitments for submitted models |
+| [Scope and commitments](https://github.com/kanors-emr/TIMES-OS/blob/main/docs/scope-and-commitments.md) | What `main` holds; what is taken on it; KanORS-EMR's commitments for submitted models |
 | [`CHANGELOG.md`](https://github.com/kanors-emr/TIMES-OS/blob/main/CHANGELOG.md) | What each version brings |
 | [Feature models](https://github.com/kanors-emr/TIMES-OS/blob/main/models/README.md) | Small models bundled here, each showing a TIMES feature, with their published results; `setup` runs one as its test |
 | [Open reference models](https://github.com/kanors-emr/TIMES-OS-models) | The evidence: seventeen cases of nine open models, up to 8.2 million rows, with the results of TIMES in GAMS |

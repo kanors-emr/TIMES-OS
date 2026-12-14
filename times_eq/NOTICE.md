@@ -15,7 +15,7 @@ General Public License (file `LICENSE`) for more details.
 ## Derived from TIMES
 
 `times_eq` restates the equations of the TIMES model generator, version 4.9.8, in Julia/JuMP. Each equation file
-names the GAMS file it follows. Where this work and TIMES differ, TIMES is right.
+names the GAMS file it follows. Where this work and TIMES differ on what TIMES has, TIMES is right.
 
 > The Integrated MARKAL-EFOM System - TIMES
 > Copyright (C) 2000-2025 IEA Energy Technology Systems Analysis Programme (ETSAP)

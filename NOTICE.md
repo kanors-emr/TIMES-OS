@@ -33,8 +33,8 @@ This work follows the source code of the TIMES model generator, version 4.9.8:
   `solsetv.v3`, `setglobs.gms`). © IEA-ETSAP, GPL-3.0-or-later. Their
   declaration and data statements are read; no GAMS code in them is run. See `times_src/README.md`.
 
-The authors and maintainers of TIMES are listed in `AUTHORS.md` of the TIMES repository. TIMES is
-the reference; where this work and TIMES differ, TIMES is right.
+The authors and maintainers of TIMES are listed in `AUTHORS.md` of the TIMES repository. For
+everything TIMES has, TIMES is the reference: where this work and TIMES differ on it, TIMES is right.
 
 ## Acknowledgements
 

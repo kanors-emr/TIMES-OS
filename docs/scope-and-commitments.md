@@ -1,12 +1,15 @@
 # Scope and commitments
 
-Why TIMES-OS exists, what `main` follows, what is taken on it, and what KanORS-EMR commits to.
+Why TIMES-OS exists, what `main` holds, what is taken on it, and what KanORS-EMR commits to.
 
 ## Purpose
 
-TIMES-OS has one purpose: to let the TIMES community run TIMES on open-source software today, from the files it
-already has. It meets two needs: eligibility for projects that require open tools, and outreach to newcomers, who can
-start with TIMES at no cost. It serves the users of TIMES and asks nothing new of them.
+TIMES-OS has two purposes. The first is to let the TIMES community run TIMES on open-source software today, from the
+files it already has. That meets two needs: eligibility for projects that require open tools, and outreach to
+newcomers, who can start with TIMES at no cost. It serves the users of TIMES and asks nothing new of them.
+
+The second is to develop TIMES further in the open, for users who need more than the official release has. The
+official TIMES is the starting point of that work, and everything it has stays in TIMES-OS.
 
 ## Openness with a purpose
 
@@ -20,21 +23,24 @@ Keeping TIMES-OS in agreement with TIMES in GAMS is the maintainers' work. Every
 TIMES-OS take a release, and those who build on it start from a complete TIMES in Python and Julia, free to take it
 wherever their work leads.
 
-## One TIMES, swappable engines
+## What `main` holds
 
-TIMES in GAMS, maintained under IEA-ETSAP, remains the reference. ETSAP keeps authority over the formulation and its
-releases. The `main` branch of TIMES-OS mirrors a declared official TIMES release, today v4.9.8, and adds no
-formulation of its own. The community keeps one TIMES, along with thirty years of validation; the engine becomes a
-choice, and the model stays the same.
+**The official TIMES, as the floor.** `main` holds everything the official TIMES has, as released by IEA-ETSAP, today
+v4.9.8, and builds the same model as TIMES in GAMS. For every feature TIMES has, TIMES in GAMS is the reference, and
+ETSAP keeps authority over that formulation and its releases. Where TIMES-OS differs from it, TIMES-OS is corrected.
+When ETSAP releases a new version, `main` moves to it. Thirty years of validation carry over, and for a model that
+uses nothing beyond TIMES the engine is a choice.
 
-![One TIMES, multiple swappable engines](img/swappable-engines.png)
+![What main holds: everything in the official TIMES, and TIMES-OS additions on top](img/main-holds.png)
 
-## What `main` follows
+**TIMES-OS additions, on top.** `main` also takes features the official TIMES does not have. Each addition has a
+documented formulation and test cases of its own, and is switched off unless a model asks for it. An addition never
+changes the model built for a run that does not use it, and every release checks this on the open reference models.
+KanORS-EMR decides which additions `main` takes. An addition may be offered to IEA-ETSAP for TIMES itself, and that
+is no condition for having it here.
 
-KanORS-EMR maintains `main` with one commitment: to bring it ever closer to the official TIMES, as released by
-IEA-ETSAP. Everything on `main` follows TIMES v4.9.8; features TIMES does not have are not added to it, and where the
-two differ, TIMES is right. When ETSAP releases a new version, `main` moves to it. New ideas belong in TIMES first, and in
-the mirror after; a pull request that departs from official TIMES, however slightly, is declined.
+**Where TIMES in GAMS looks wrong.** `main` follows it by default, so that the same files keep giving the same model,
+and the difference is reported to the TIMES maintainers. A correction may be offered as an option.
 
 Independent work is welcome on forks, and this code is meant to be a sound start for it. Forks, branches and other
 work built on this code are their authors' own; the licence allows them and KanORS-EMR is not responsible for them. Reports of models that do not run or do not agree are
@@ -46,8 +52,8 @@ welcome, and the features real models need weigh in what is done next. How to br
 Publishing the code makes TIMES-OS open source. What `main` commits to is more than that. It is open use, and it has
 two parts.
 
-**The same model.** `main` builds the model that TIMES in GAMS builds. Where it does not yet support a feature a model
-needs, it says so before anything is solved.
+**The same model.** For a model that uses no TIMES-OS addition, `main` builds the model that TIMES in GAMS builds.
+Where it does not yet support a feature a model needs, it says so before anything is solved.
 
 **No burden beyond the model.** Installing and running TIMES-OS should ask nothing of you that TIMES itself does not:
 no environment to assemble by hand, no hidden use of your disk, no step that works on our machines and fails on yours.

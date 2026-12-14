@@ -1,8 +1,8 @@
 # Contributing
 
-This repository is maintained by KanORS-EMR for one purpose: to keep `main` an ever closer implementation of the
-official TIMES, as released by IEA-ETSAP. What goes on `main` is decided with that purpose, by KanORS-EMR, at its
-discretion. Maintained by KanORS-EMR; review capacity is limited and no response time is guaranteed.
+This repository is maintained by KanORS-EMR for two purposes: to keep on `main` everything the official TIMES has,
+as released by IEA-ETSAP, building the same model as TIMES in GAMS, and to develop TIMES further with additions of
+its own. What goes on `main` is decided with those purposes, by KanORS-EMR, at its discretion. Maintained by KanORS-EMR; review capacity is limited and no response time is guaranteed.
 
 ## Reports
 
@@ -42,8 +42,10 @@ either way.
   only when KanORS-EMR has found it to agree with TIMES in GAMS. Say in the pull request which model and TIMES
   version you checked it on, with the verdict line of `python TIMES.py run <run folder> --check` (it needs GAMS and the
   TIMES source; see [verification](docs/verification.md)), or what else you compared.
-- **A feature that TIMES does not have** stays in your fork; the licence allows that. Offer it to IEA-ETSAP for TIMES
-  itself: `main` takes only what official TIMES has.
+- **A feature that TIMES does not have** can live in your fork, and the licence allows that. To propose it for `main`
+  as a TIMES-OS addition, write to KanORS-EMR before the pull request: an addition needs a documented formulation,
+  test cases of its own and a switch that is off by default, and it must leave every model that does not use it
+  unchanged.
 - **Everything else** (usability, reporting, documentation, performance that leaves the model unchanged) is
   considered as it comes.
 

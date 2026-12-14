@@ -5,7 +5,10 @@ problem itself is compared with the one TIMES in GAMS builds from the same input
 by name, every coefficient, right-hand side, constraint sense and bound. A matching objective value follows from
 that; on its own it would prove little.
 
-The coverage is stated attribute by attribute in [`FEATURES.md`](../FEATURES.md): 380 of the 452 input attributes
+This holds for everything the official TIMES has. A TIMES-OS addition, which TIMES in GAMS does not have, is verified
+by test cases of its own, and with the additions switched off every verified case builds the same model as before.
+
+The coverage is stated attribute by attribute in [`FEATURES.md`](../FEATURES.md): 381 of the 452 input attributes
 TIMES uses, about 84%. Most of the rest belong to specialised extensions, such as endogenous technology learning,
 stand-alone MACRO and the IER extension. A model that uses anything not covered stops, and its report lists
 everything it needs; nothing is silently changed.
