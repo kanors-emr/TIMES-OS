@@ -470,13 +470,14 @@ def test_a_list_of_the_named_file_replaces_the_others_and_the_command_lines_repl
 
 
 def test_a_setting_of_the_environment_wins_over_the_named_file(T, monkeypatch, capsys, tmp_path, home):
-    d, named = three_files(tmp_path, home, 'gams-exe = "C:/GAMS/named/gams.exe"\n')
+    gams = (tmp_path / "GAMS" / "named" / "gams.exe").as_posix()          # absolute on every system
+    d, named = three_files(tmp_path, home, f'gams-exe = "{gams}"\n')
     monkeypatch.setenv("TIMES_GAMS", r"C:\GAMS\env\gams.exe")
     _, _, shown, wrong = T.run_settings([d, "--settings", str(named)])
     assert wrong is None and dict((k, w) for k, _, w in shown)["gams-exe"] == "environment (TIMES_GAMS)"
     monkeypatch.delenv("TIMES_GAMS")
     _, _, shown, _ = T.run_settings([d, "--settings", str(named)])
-    assert dict((k, (v, w)) for k, v, w in shown)["gams-exe"] == (os.path.normpath("C:/GAMS/named/gams.exe"), str(named))
+    assert dict((k, (v, w)) for k, v, w in shown)["gams-exe"] == (os.path.normpath(gams), str(named))
 
 
 def test_a_relative_path_in_the_named_file_and_a_relative_named_file(T, monkeypatch, capsys, tmp_path, home):

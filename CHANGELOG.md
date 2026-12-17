@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.3 (December 2026): a test of 1.7.2 corrected for Linux
+
+No code changed: `python TIMES.py setup` is not needed after updating, and every model builds and solves as with
+1.7.2.
+
+- `times_pp/tests/test_data_folder.py`: the test of a `TIMES_GAMS` setting winning over a `--settings` file gave the
+  file a Windows path (`C:/GAMS/...`). On Linux and macOS that path is relative, so the runner read it, as it should,
+  from the settings file's folder, and the test failed there. It now gives a path that is absolute on every system.
+
 ## 1.7.2 (December 2026): an option file for HiGHS, and a settings file named on the command line
 
 No package is added, so `python TIMES.py setup` is not needed after updating. The equation module changed: the
