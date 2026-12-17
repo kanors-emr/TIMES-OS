@@ -75,7 +75,8 @@ python TIMES.py run <run folder>
   that solves nothing (`--no-solve`) shows the time to the built model instead, beside GAMS's time to the start of
   CONVERT when GAMS ran with `--no-solve` too.
 - Options you give to every run can go in a settings file, `times-os.toml`, beside your run folders or in your home
-  folder (`python TIMES.py config` shows what is in force); see the [user guide](https://github.com/kanors-emr/TIMES-OS/blob/main/docs/user-guide.md#a-settings-file-for-the-options-of-run-times-ostoml).
+  folder, and a setup kept apart in a file of its own name, given with `--settings <file>` (`python TIMES.py config`
+  shows what is in force). HiGHS reads `highs.opt` in the run folder, as the other solvers read theirs. See the [user guide](https://github.com/kanors-emr/TIMES-OS/blob/main/docs/user-guide.md#a-settings-file-for-the-options-of-run-times-ostoml).
 - Every commit on `main` is a release, checked against TIMES in GAMS before it is published, on a set of cases that
   uses every feature of the open reference models, including at least one large model (all of them are checked every
   month): take `main` or a tagged release, with nothing to build or check yourself. With GAMS on the machine (`setup` then fetches the TIMES source),

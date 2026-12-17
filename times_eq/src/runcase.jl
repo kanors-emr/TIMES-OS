@@ -149,9 +149,61 @@ end
 
 const INTERIOR = ("ipm", "hipo", "ipx")
 
-"""The --highs-option name=value pairs of the command line, each converted to the type HiGHS has for that option."""
+"""
+The options of a HiGHS option file (--highs-optfile: the run folder's highs.opt), as HiGHS reads them, and the lines
+passed over. -> (name => value pairs, ["line <n>: <text>"] passed over, ["line <n>: ... taken as on"]). One option a line, `name = value`; an empty line, or one
+that starts with `#` or `*`, is passed over; quotes and spaces around a name or value are dropped. A name HiGHS does not
+have is passed over (a file written for HiGHS under GAMS may carry options of the GAMS link); a value HiGHS refuses for
+a name it has, or a line without `=`, stops the run, naming the file and the line. For an option HiGHS sets with off
+or on (run_crossover, presolve, ...) true is taken as on and false as off, as Veda's HiGHS.opt writes them.
+"""
+function highs_optfile(f)
+    out, passed, taken = Pair{String,Any}[], String[], String[]
+    f == "" && return out, passed, taken
+    h = HiGHS.Highs_create()
+    HiGHS.Highs_setBoolOptionValue(h, "output_flag", 0)        # a scratch HiGHS: no log of the values it refuses
+    try
+        for (n, l) in enumerate(readlines(f))
+            s = strip(l)
+            (isempty(s) || s[1] in ('#', '*')) && continue
+            occursin('=', s) || error("$f, line $n (\"$s\"): a HiGHS option is name = value")
+            name, val = String.(strip.(split(s, '='; limit = 2), Ref((' ', '\t', '"', '\''))))
+            t = Ref{Cint}(0)
+            # the value as HiGHS's own option file reader takes it, set through the setter of the option's type
+            set(x) = (y = lowercase(x); t[] == 0 ? (y in ("true", "t", "1", "on") ? HiGHS.Highs_setBoolOptionValue(h, name, 1) :
+                                                    y in ("false", "f", "0", "off") ? HiGHS.Highs_setBoolOptionValue(h, name, 0) : -1) :
+                      t[] == 1 ? ((k = tryparse(Int, x)) === nothing ? -1 : HiGHS.Highs_setIntOptionValue(h, name, k)) :
+                      t[] == 2 ? ((d = tryparse(Float64, x)) === nothing ? -1 : HiGHS.Highs_setDoubleOptionValue(h, name, d)) :
+                      HiGHS.Highs_setStringOptionValue(h, name, x))
+            if HiGHS.Highs_getOptionType(h, name, t) != 0
+                push!(passed, "line $n: $s")
+                continue
+            end
+            if set(val) != 0 && t[] == 3 && lowercase(val) in ("true", "t", "1", "false", "f", "0")
+                # a string option that takes off/on (run_crossover, presolve, parallel, ...): true is on, false is off,
+                # as Veda's own HiGHS.opt writes run_crossover = true
+                w = lowercase(val) in ("true", "t", "1") ? "on" : "off"
+                set(w) == 0 && (push!(taken, "line $n: $name = $val taken as $w"); val = w)
+            end
+            set(val) == 0 ||
+                error("$f, line $n (\"$s\"): HiGHS does not take the value \"$val\" for $name" *
+                      (name == "run_crossover" ? " (it takes on, off or choose)" : ""))
+            v = t[] == 0 ? (b = Ref{Cint}(0); HiGHS.Highs_getBoolOptionValue(h, name, b); b[] != 0) :
+                t[] == 1 ? (i = Ref{Cint}(0); HiGHS.Highs_getIntOptionValue(h, name, i); Int(i[])) :
+                t[] == 2 ? (x = Ref{Cdouble}(0); HiGHS.Highs_getDoubleOptionValue(h, name, x); x[]) : val
+            push!(out, name => v)
+        end
+    finally
+        HiGHS.Highs_destroy(h)
+    end
+    return out, passed, taken
+end
+
+"""The options of the run folder's highs.opt (--highs-optfile), then the --highs-option name=value pairs of the
+command line, each converted to the type HiGHS has for that option."""
 function highs_options(args)
-    out = Pair{String,Any}[]
+    i = findfirst(==("--highs-optfile"), args)
+    out = i === nothing || i == length(args) ? Pair{String,Any}[] : first(highs_optfile(args[i+1]))
     h = HiGHS.Highs_create()
     try
         for (i, a) in enumerate(args)
@@ -883,6 +935,13 @@ function run_case(args; t_script = time(), using_seconds = 0.0, early_seconds = 
     mode = opt("--profile", "")
     mode == "" || start_profile(mode, opt("--profile-out", ""))
     try
+        hf = lowercase(opt("--lp", "highs")) == "highs" ? opt("--highs-optfile", "") : ""
+        if hf != ""                                   # read once before the model is loaded: a refused value stops here
+            _, passed, taken = highs_optfile(hf)
+            res["highs_optfile"], res["highs_optfile_passed_over"], res["highs_optfile_taken"] = hf, passed, taken
+            isempty(passed) || println("passed over in ", hf, " (not an option of HiGHS): ", join(passed, ", "))
+            isempty(taken) || println("in ", hf, ": ", join(taken, ", "))
+        end
         d, t = timed(() -> prof(() -> TimesEq.load(file)), "load")
         res["load_seconds"] = round(t; digits = 1)
         println("tables read  (", res["load_seconds"], " s, ", Libc.strftime("%H:%M:%S", time()), ")"); flush(stdout)

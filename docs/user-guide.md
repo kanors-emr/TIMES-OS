@@ -262,7 +262,7 @@ All the options:
 | `--tolerance <number>` | Relative difference of the objectives that still counts as the same, for a model with a published result (default 1e-6). |
 | `--points <folder>` | Where the results of an earlier run are (`LPOINT`, `FIXBOH`, `TIMESED`) when they are not where TIMES looks: its result folder or its run folder; repeated as needed (`TIMES_POINTS`: folders separated by `;`). See "Runs that read an earlier run". |
 | `--threads <n>` | Threads HiGHS may use (default: its own choice). |
-| `--highs-option <name=value>` | Any HiGHS option, repeated as needed; applied last (e.g. `run_crossover=on`). |
+| `--highs-option <name=value>` | Any HiGHS option, repeated as needed, applied last (e.g. `run_crossover=on`). Options: `highs.opt` in the run folder, HiGHS's own option file (one option a line, `name = value`, a line starting with `#` or `*` is a comment), read when HiGHS solves, before the `--highs-option` pairs, which win. A name HiGHS does not have is passed over and named at the run's start and in the report. For an option HiGHS sets with `off` or `on` (`run_crossover`, `presolve`, ...), `true` is taken as `on` and `false` as `off` (Veda's `HiGHS.opt` writes `run_crossover = true`), and the report says so. Any other value HiGHS refuses, or a line without `=`, stops the run before the solve, naming the file and the line. |
 | `--no-solve` | Build the model and solve nothing: sizes and times, without GAMS. With `--check` (or `--gams run`), GAMS runs to its solver and stops there, and the sizes are compared (with `--check`, the matrices). |
 | `--solve`, `--max-solve-rows <n>` | Above `--max-solve-rows` (default 2,000,000 rows) the model is built and not solved, unless `--solve`. |
 | `--no-report` | No Veda result files. |
@@ -276,6 +276,7 @@ All the options:
 | `--low-memory` | The preprocessor keeps its tables in a work file instead of in memory: slower, for large models on machines with little memory. |
 | `--bundle` | Also write `<case>_bundle.zip`, for a report of a problem: the report, the logs, the run file, the DD files and the solver options; no other file of the run folder. Look through it before attaching it anywhere public. |
 | `--cases <file>` | The cases listed in a file, one run folder per line. |
+| `--settings <file>` | A settings file of its own name, read before `times-os.toml` (see [the settings file](#a-settings-file-for-the-options-of-run-times-ostoml)). |
 | `--quiet` | Do not show the output of the preprocessor, GAMS, Julia and HiGHS while they run. It is in the log files either way. |
 | `--profile [cpu\|allocs]` | Write `julia_profile.txt`: where the Julia table load and the equation build spend time, or which lines allocate. |
 
@@ -306,18 +307,31 @@ solver-option = ["lpmethod=4"]  # --solver-option lpmethod=4, repeated for each 
 ```
 
 - **Where it is read:** first the nearest `times-os.toml` going up from the folder that holds the run folder (for
-  several cases, from their common folder) to the drive's root; then your own, `times-os.toml` in your home folder.
+  several cases, from their common folder) to the drive's root, then your own, `times-os.toml` in your home folder.
   A key in the nearest file wins over the same key in yours.
-- **What wins:** the command line, then a `TIMES_<name>` setting (`TIMES_POINTS`, `TIMES_GAMS`), then the nearest
-  file, then yours, then the built-in default.
+- **A file of its own name:** `run --settings <file>` (and `config --settings <file>`) reads one more settings file,
+  of any name, with the same keys and rules. It is read before the two `times-os.toml` files and its keys win over
+  theirs, so that what is common (`out`, `times`) can stay in `times-os.toml` and a setup (solver, method, threads,
+  options) be kept in a file of its own, `highs-ipm.toml` say, named on the command line when wanted. A relative
+  path to the file is taken from the current folder, a relative path inside it from its own folder. It is given
+  once, on the command line only. A file that is not there, or is not TOML, stops the run before any work.
+- **What wins:** the command line, then a `TIMES_<name>` setting (`TIMES_POINTS`, `TIMES_GAMS`), then the file named
+  by `--settings`, then the nearest `times-os.toml`, then yours, then the built-in default.
+- **Lists are not joined:** a list (`highs-option`, `solver-option`, `points`) is taken whole from the first place
+  that gives it. A `highs-option` list in the file named by `--settings` replaces the one of `times-os.toml`, and
+  `--highs-option` on the command line replaces both.
 - A run names the files it read in one line at its start, and in its report. An unknown key, or a value of the wrong
   kind, stops the run before any work, naming the file and the key.
-- `times-os config [<run folder>]` (from a clone: `python TIMES.py config`) prints every option with the value in force
-  and where it comes from, and the two places it looks.
-- `cases` is given on the command line only: in a file it would add its cases to every run, so a file with it is
-  refused like an unknown key.
-- With no `times-os.toml` anywhere, nothing changes. Setup's own test of the example reads none, and
-  `TIMES_SETTINGS_FILES=0` turns the files off for every run (a check that must not depend on them sets it).
+- `times-os config [<run folder>] [--settings <file>]` (from a clone: `python TIMES.py config`) prints every option
+  with the value in force and where it comes from (the file, for a value of a file), and the places it looks.
+- `cases` and `settings` are given on the command line only: in a file, `cases` would add its cases to every run and
+  `settings` would name another file, so a file with either is refused like an unknown key.
+- With no `times-os.toml` anywhere and no `--settings`, nothing changes. Setup's own test of the example reads none,
+  and `TIMES_SETTINGS_FILES=0` turns off the two `times-os.toml` files for every run (a check that must not depend on
+  them sets it). A file named by `--settings` is still read, and `config` says so.
+- The solver's own option files are not settings files: `highs.opt`, `cplex.opt` (or the file of another solver of
+  your GAMS), `gurobi.opt` and `mosek.opt` belong to the run folder, beside the run file, and are read whatever
+  `TIMES_SETTINGS_FILES` says.
 
 ## Runs that read an earlier run: elastic demands, FIXBOH, LPOINT, trade
 

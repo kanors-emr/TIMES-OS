@@ -9,7 +9,7 @@ result files; and, where TIMES in GAMS is at hand, compare the model with the on
     python TIMES.py verify <result folder> [...] [--keep] [--quiet]
     python TIMES.py example <folder>
     python TIMES.py clean [--yes]
-    python TIMES.py config [<run folder>]
+    python TIMES.py config [<run folder>] [--settings <file>]
     python TIMES.py --version
 
 Installed with pip (pip install times-os) the program is times-os (or python -m times_os, which works also where the
@@ -98,15 +98,18 @@ clean   installed with pip: removes the data folder (it lists what is in it and 
 --version  the version, the TIMES version followed, and Python's.
 config  every option of run with the value in force for a run of that folder (default: the current folder) and where it
         comes from: the command line, a TIMES_<name> setting, a settings file, or the built-in default.
+        --settings <file>: with that file read first, as run reads it.
 
 options of run:
     Their defaults may be set in a settings file, times-os.toml (TOML): the options' long names without the dashes as
     keys, true/false for a switch, a list for a repeated option (out = "D:/results", threads = 8,
-    solver-option = ["lpmethod=4"]). Read: the nearest times-os.toml going up from the folder that holds the run
-    folder, then the user's own in the home folder; a key in the first wins. The command line wins over both, and
-    a TIMES_<name> setting over the files; a relative path in a file is taken from the file's folder. A run names
+    solver-option = ["lpmethod=4"]). Read: the file named by --settings, then the nearest times-os.toml going up
+    from the folder that holds the run folder, then the user's own in the home folder; a key in an earlier one wins,
+    a list too (it replaces the list of a later file, it is not joined). The command line wins over all, and a
+    TIMES_<name> setting over the files; a relative path in a file is taken from the file's folder. A run names
     the files it read, at its start and in its report; an unknown key or a wrong value stops it before any work,
-    and so does cases (given on the command line only). TIMES_SETTINGS_FILES=0: no settings file is read.
+    and so do cases and settings (given on the command line only). TIMES_SETTINGS_FILES=0: no times-os.toml is
+    read (the file named by --settings still is).
     --out <folder>          where the results go (default: runs/ in this repository; installed with pip: times-os-runs/<case>/
                             in the folder that holds the run folder, one times-os-runs for several cases in the lowest
                             folder that holds them all). The last line of a run: Output files available here: <folder>
@@ -121,7 +124,9 @@ options of run:
     --solver auto|simplex|ipm|hipo|ipx   HiGHS method (auto: simplex, and the interior point code ipx above 150,000 rows;
                             ipm or hipo: the newer, parallel interior point code HiPO, with ipx as the fallback)
     --threads <n>           threads HiGHS may use (default: HiGHS's own choice)
-    --highs-option <name=value>   any HiGHS option, repeated as needed; applied last, e.g. run_crossover=on
+    --highs-option <name=value>   any HiGHS option, repeated as needed; applied last, e.g. run_crossover=on;
+                            options: highs.opt in the run folder (HiGHS's option file, a name = value a line), read
+                            before them when HiGHS solves; a name HiGHS does not have is passed over and named
     --lp highs|cplex|<an LP solver of your GAMS>
                             the LP solver (default highs, which needs nothing else); any other is a solver of your own GAMS
                             installation (as GAMS's LP=): the model is built as always and handed to GAMS as a GDX, GAMS
@@ -173,6 +178,9 @@ options of run:
     --solve                 solve with HiGHS whatever the size (by default a model above --max-solve-rows is only built)
     --max-solve-rows <n>    the size above which HiGHS is not tried (default 2,000,000 rows)
     --cases <file>          the cases listed in a file, one run folder per line (see above)
+    --settings <file>       a settings file of its own name, read before the times-os.toml files (see above): a setup
+                            kept apart (solver, method, threads, options); a relative path is taken from the current
+                            folder. Given once, on the command line only
     --no-report             do not write the Veda result files of the solution (by default <run>_julia.vd, .vde and
                             .vds go to the result folder, for import into Veda; report options of the model that are
                             not covered are named in the report)
@@ -2990,6 +2998,10 @@ def one_case(folder, out_root, o, case=None):
                 cmd += ["--lp-names"] if o["lp_names"] else []
                 if o["lp"] == "mosekjl" and (setting("MOSEK_DIRECT", "1") or "1").strip() == "0":
                     cmd += ["--no-mosek-direct"]                # TIMES_MOSEK_DIRECT=0: MOSEK is given JuMP's copy of the model
+            hopt = highs_optfile(run_file, o["lp"])
+            if hopt:                                        # the run folder's HiGHS option file, before --highs-option
+                cmd += ["--highs-optfile", hopt]
+                print(f"[{case}] HiGHS options file: {hopt}", flush=True)
             for kv in o["highs_options"]:
                 cmd += ["--highs-option", kv]
             if G and G.get("solution_file"):
@@ -4163,7 +4175,7 @@ def report_text(R):
     if R.get("time_limit") and (R.get("run_options") or {}).get("solve", True):
         add(f"limit   {R['time_limit']['seconds']:g} s for each solve    ({R['time_limit']['from']})")
     if R.get("settings_files"):
-        add(f"settings {'; '.join(R['settings_files'])}    (the defaults of run's options: {SETTINGS_FILE})")
+        add(f"settings {'; '.join(R['settings_files'])}    (the defaults of run's options: --settings, {SETTINGS_FILE})")
     add("")
     add("This file is written by TIMES.py. It is complete in itself: everything needed to understand")
     add("the result is below; the files it names are in the same folder.")
@@ -4318,6 +4330,12 @@ def report_text(R):
             how = {"direct": ", the model handed over directly", "JuMP": ", through JuMP's copy"}.get(K.get("hand_over"), "")
             add(f"          through Julia (MosekTools{how}): MOSEK {K.get('solver_version', '')}, solver {K.get('solver_seconds', 0):.1f} s, "
                 f"{K.get('barrier_iterations', 0):,} interior point and {K.get('simplex_iterations', 0):,} simplex iterations; MOSEK's log: julia.log")
+        if J.get("highs_optfile"):
+            add(f"          HiGHS options file: {J['highs_optfile']}")
+            for line in J.get("highs_optfile_passed_over") or []:
+                add(f"          passed over in it (not an option of HiGHS): {line}")
+            for line in J.get("highs_optfile_taken") or []:
+                add(f"          {line}")
         if J.get("highs_options"):
             add("          HiGHS options: " + ", ".join(f"{k}={v}" for k, v in sorted(J["highs_options"].items())))
         L.extend(julia_time_lines(J, R["timings"].get("julia")))
@@ -4439,15 +4457,23 @@ RUN_OPTIONS = {
     "solve": ("switch", "false"), "max-solve-rows": ("number", "2000000"), "highs-option": ("texts", "none"),
     "lp": ("text", "highs"), "cplex": ("switch", "false"), "gurobi": ("switch", "false"), "mosek": ("switch", "false"),
     "solver-option": ("texts", "none"), "gams-exe": ("path", "TIMES_GAMS, settings.json, the PATH"),
-    "lp-names": ("switch", "false"), "points": ("paths", "none"), "cases": ("paths", "none"),
+    "lp-names": ("switch", "false"), "points": ("paths", "none"), "cases": ("paths", "none"), "settings": ("path", "none"),
     "jacobian": ("switch-or-text", "false"), "db3": ("switch", "false"), "bundle": ("switch", "false"),
     "keep": ("switch", "false"), "no-report": ("switch", "false"), "low-memory": ("switch", "false"),
     "profile": ("switch-or-text", "false"), "quiet": ("switch", "false"),
 }
 RUN_ENV = {"points": "POINTS", "gams-exe": "GAMS"}      # options that a TIMES_<name> setting also gives
-COMMAND_LINE_ONLY = {"cases": "it would add its cases to every run, beside the run folders the command line names"}
+COMMAND_LINE_ONLY = {"cases": "it would add its cases to every run, beside the run folders the command line names",
+                     "settings": "run --settings <file> or config --settings <file> names the one settings file read by its name"}
 SETTINGS_END = "--(end of the settings files)"   # run: put after the words of the settings files, so that an option
 #                                                  of theirs with an optional value never takes a word of the command line
+
+
+def highs_optfile(run_file, lp):
+    """The HiGHS option file of a run: highs.opt beside the run file, read only when HiGHS solves (--lp highs, the
+    default), whatever TIMES_SETTINGS_FILES says. -> its path or None"""
+    path = os.path.join(os.path.dirname(os.path.abspath(run_file)), "highs.opt")
+    return path if lp == "highs" and os.path.isfile(path) else None
 
 
 def settings_files_on():
@@ -4543,11 +4569,28 @@ def settings_base(folders):
         return held[0]
 
 
+def named_settings(args):
+    """The file of --settings <file> on a command line: -> (its full path or None, None) or (None, what is wrong).
+    A relative path is taken from the current folder; given once."""
+    at = [i for i, a in enumerate(args) if a == "--settings"]
+    if not at:
+        return None, None
+    if len(at) > 1:
+        return None, f"--settings is given once (here {len(at)} times)"
+    if at[0] + 1 >= len(args):
+        return None, "--settings needs a file: a settings file of run (TOML, the keys of times-os.toml)"
+    path = os.path.abspath(os.path.expanduser(args[at[0] + 1]))
+    if not os.path.isfile(path):
+        return None, f"{path}: no such settings file (--settings)"
+    return path, None
+
+
 def run_settings(args):
     """The defaults that the settings files give run. -> (the words to put before the command line, the files read,
     [(option, value, where it comes from)] for config, None) or (_, _, _, what is wrong).
-    The order: the command line, then the TIMES_<name> settings, then the nearest times-os.toml (going up from the
-    folder that holds the run folder), then the user's own (in the home folder), then the built-in default."""
+    The order: the command line, then the TIMES_<name> settings, then the file named by --settings, then the nearest
+    times-os.toml (going up from the folder that holds the run folder), then the user's own (in the home folder), then
+    the built-in default. A key of a file replaces the same key of the files after it, a list included (not joined)."""
     given, folders, i = set(), [], 0
     while i < len(args):
         a = args[i]
@@ -4558,9 +4601,12 @@ def run_settings(args):
         elif not a.startswith("--"):
             folders.append(a)
         i += 1
+    named, wrong = named_settings(args)
+    if wrong:
+        return [], [], [], wrong
     near, home = settings_places(settings_base(folders)) if settings_files_on() else (None, None)
     merged, read_files = {}, []
-    for path in (home, near):                           # the nearest file last: its keys win
+    for path in (home, near, named):                    # the file named by --settings last, then the nearest: their keys win
         if path:
             values, wrong = read_settings_file(path)
             if wrong:
@@ -4598,20 +4644,25 @@ def run_settings(args):
 def config(args):
     """config [<run folder>]: every option of run with the value in force for a run of that folder (default: the
     current folder) and where it comes from, and the two places a settings file is looked for."""
-    base = settings_base(args) if args else os.getcwd()
+    rest = [a for k, a in enumerate(args) if a != "--settings" and (k == 0 or args[k - 1] != "--settings")]
+    base = settings_base(rest) if rest else os.getcwd()
     words, files, shown, wrong = run_settings(list(args))
     if wrong:
         print(wrong + "\nNothing else is said: correct the file first.")
         return 2
+    named = named_settings(args)[0]
     if not settings_files_on():
-        print(f"TIMES_SETTINGS_FILES=0: no settings file of run ({SETTINGS_FILE}) is read.\n")
+        print(f"TIMES_SETTINGS_FILES=0: no settings file of run ({SETTINGS_FILE}) is looked for in its two places"
+              + (f"; the file named by --settings is read: {named}" if named else "") + ".\n")
         near = home = None
     else:
         near, home = settings_places(base)
-    print(f"The settings files of run ({SETTINGS_FILE}), looked for in two places:\n"
+    print(f"The settings files of run: the one named by --settings, then {SETTINGS_FILE}, looked for in two places:\n"
+          f"  0. --settings: {named or 'not given'}\n"
           f"  1. the nearest going up from {base} to the drive's root: {near or 'none found'}\n"
           f"  2. your own, {os.path.join(os.path.expanduser('~'), SETTINGS_FILE)}: {'found' if home else 'not there'}\n"
-          "A key in 1 wins over the same key in 2; the TIMES_<name> settings win over both, and the command line over all.\n")
+          "A key in 0 wins over the same key in 1 and 2, and a key in 1 over 2 (a list too: it replaces, it is not joined);\n"
+          "the TIMES_<name> settings win over the files, and the command line over all.\n")
     width = max(len(k) for k in RUN_OPTIONS) + 2
     for key, value, where in shown:
         v = value if where == "default" or (isinstance(value, str) and where.startswith("environment")) else json.dumps(value)
@@ -4672,6 +4723,8 @@ def run(args, settings_files=True):
             o["solver_options"].append(args[i + 1]); i += 1
         elif a == "--gams-exe":
             o["gams_exe"] = args[i + 1]; i += 1
+        elif a == "--settings":
+            i += 1                                      # its file was read before (run_settings)
         elif a == "--highs-option":
             if "=" not in args[i + 1]:
                 print(f"--highs-option needs name=value, got {args[i + 1]}")

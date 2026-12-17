@@ -6,8 +6,8 @@ authors:
   - family-names: Kanudia
     given-names: Amit
     affiliation: KanORS-EMR
-version: 1.7.1
-date-released: "2026-12-14"
+version: 1.7.2
+date-released: "2026-12-17"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/kanors-emr/TIMES-OS"
 keywords:

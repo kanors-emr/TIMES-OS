@@ -432,6 +432,110 @@ def test_a_switch_of_a_file_never_takes_a_word_of_the_command_line(T, monkeypatc
     assert ran[case][1][key] == value
 
 
+# --- a settings file named on the command line (--settings) ----------------------------------------------------
+
+def three_files(tmp_path, home, named_text):
+    """The user's own file, the nearest times-os.toml and a named file. -> (run folder, the named file)"""
+    d = run_folder(tmp_path / "models")
+    (home / "times-os.toml").write_text('threads = 3\ntolerance = 1e-5\nsolver-option = ["home=1"]\n')
+    (tmp_path / "models" / "times-os.toml").write_text('threads = 5\nkeep = true\nsolver-option = ["near=1"]\n')
+    (tmp_path / "setups").mkdir()
+    named = tmp_path / "setups" / "highs-ipm.toml"
+    named.write_text(named_text)
+    return d, named
+
+
+def test_the_named_file_wins_over_the_nearest_and_the_users_and_loses_to_the_command_line(T, monkeypatch, capsys, tmp_path, home):
+    d, named = three_files(tmp_path, home, 'threads = 8\nsolver = "ipm"\nhighs-option = ["run_crossover=on"]\n')
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res", "--settings", named])
+    o = ran["Demo"][1]
+    assert code == 0 and o["threads"] == 8 and o["solver"] == "ipm" and o["highs_options"] == ["run_crossover=on"]
+    assert o["keep"] is True and o["tolerance"] == 1e-5                  # what the named file leaves to the others
+    assert out.count("Settings files read: " + "; ".join([str(named), str(tmp_path / "models" / "times-os.toml"),
+                                                          str(home / "times-os.toml")])) == 1
+    assert T.RUN_FILES[0] == str(named)
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res", "--settings", named, "--threads", "2"])
+    assert ran["Demo"][1]["threads"] == 2
+
+
+def test_a_list_of_the_named_file_replaces_the_others_and_the_command_lines_replaces_it(T, monkeypatch, capsys, tmp_path, home):
+    """The rule for lists, as for the two times-os.toml files: the first source that gives the key gives the whole list."""
+    d, named = three_files(tmp_path, home, 'solver-option = ["named=1", "named=2"]\n')
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res"])
+    assert ran["Demo"][1]["solver_options"] == ["near=1"]
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res", "--settings", named])
+    assert ran["Demo"][1]["solver_options"] == ["named=1", "named=2"]
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res", "--settings", named, "--solver-option", "cl=1"])
+    assert ran["Demo"][1]["solver_options"] == ["cl=1"]
+
+
+def test_a_setting_of_the_environment_wins_over_the_named_file(T, monkeypatch, capsys, tmp_path, home):
+    d, named = three_files(tmp_path, home, 'gams-exe = "C:/GAMS/named/gams.exe"\n')
+    monkeypatch.setenv("TIMES_GAMS", r"C:\GAMS\env\gams.exe")
+    _, _, shown, wrong = T.run_settings([d, "--settings", str(named)])
+    assert wrong is None and dict((k, w) for k, _, w in shown)["gams-exe"] == "environment (TIMES_GAMS)"
+    monkeypatch.delenv("TIMES_GAMS")
+    _, _, shown, _ = T.run_settings([d, "--settings", str(named)])
+    assert dict((k, (v, w)) for k, v, w in shown)["gams-exe"] == (os.path.normpath("C:/GAMS/named/gams.exe"), str(named))
+
+
+def test_a_relative_path_in_the_named_file_and_a_relative_named_file(T, monkeypatch, capsys, tmp_path, home):
+    d, named = three_files(tmp_path, home, 'out = "results"\n')
+    monkeypatch.chdir(tmp_path / "setups")
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--settings", "highs-ipm.toml"])
+    assert code == 0 and ran["Demo"][0] == str(tmp_path / "setups" / "results")
+
+
+@pytest.mark.parametrize("args, said", [(["--settings", "nowhere.toml"], "no such settings file (--settings)"),
+                                        (["--settings"], "--settings needs a file"),
+                                        (["--settings", "NAMED", "--settings", "NAMED"], "--settings is given once")])
+def test_a_named_file_missing_or_given_twice_stops_before_any_work(T, monkeypatch, capsys, tmp_path, home, args, said):
+    d, named = three_files(tmp_path, home, "threads = 8\n")
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res"] + [str(named) if a == "NAMED" else a for a in args])
+    assert code == 2 and ran == {} and said in out and "Nothing was run" in out
+
+
+@pytest.mark.parametrize("text, said", [("thread = 8\n", "thread is not an option of run"),
+                                        ('settings = "other.toml"\n', "settings is given on the command line only"),
+                                        ("threads = \n", "not a TOML file that can be read")])
+def test_a_wrong_named_file_stops_before_any_work(T, monkeypatch, capsys, tmp_path, home, text, said):
+    d, named = three_files(tmp_path, home, text)
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res", "--settings", named])
+    assert code == 2 and ran == {} and f"{named}: {said}" in out
+
+
+def test_the_key_settings_in_times_os_toml_is_refused(T, monkeypatch, capsys, tmp_path, home):
+    d = run_folder(tmp_path / "models")
+    (tmp_path / "models" / "times-os.toml").write_text('settings = "other.toml"\n')
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res"])
+    assert code == 2 and "settings is given on the command line only" in out
+
+
+def test_with_settings_files_off_the_named_file_is_still_read(T, monkeypatch, capsys, tmp_path, home):
+    d, named = three_files(tmp_path, home, "threads = 8\n")
+    monkeypatch.setenv("TIMES_SETTINGS_FILES", "0")
+    code, ran, out = settle(T, monkeypatch, capsys, [d, "--out", tmp_path / "res", "--settings", named])
+    assert code == 0 and ran["Demo"][1]["threads"] == 8 and ran["Demo"][1]["keep"] is False
+    assert T.RUN_FILES == [str(named)]
+    assert T.config([d, "--settings", str(named)]) == 0
+    out = capsys.readouterr().out
+    assert "TIMES_SETTINGS_FILES=0" in out and f"the file named by --settings is read: {named}" in out
+
+
+def test_config_names_the_named_file_as_the_source(T, monkeypatch, capsys, tmp_path, home):
+    d, named = three_files(tmp_path, home, 'threads = 8\nhighs-option = ["run_crossover=on"]\n')
+    capsys.readouterr()
+    assert T.config([d, "--settings", str(named)]) == 0
+    out = capsys.readouterr().out
+    line = lambda k: next(l for l in out.splitlines() if l.strip().startswith(k + " "))
+    assert str(named) in line("threads") and "8" in line("threads")
+    assert str(named) in line("highs-option") and "run_crossover=on" in line("highs-option")
+    assert str(tmp_path / "models" / "times-os.toml") in line("keep")
+    assert str(home / "times-os.toml") in line("tolerance")
+    assert f"0. --settings: {named}" in out
+    assert f"1. the nearest going up from {tmp_path / 'models'}" in out      # the named file does not move the search
+
+
 def test_each_environment_has_its_own_part_and_shares_the_rest(T, monkeypatch, tmp_path):
     """Installed: settings, the Julia environment, the precompile workload and the Segment Heap copy go to a part of
     the data folder named by the Python and the place of the code; Julia that setup installs, the TIMES source and

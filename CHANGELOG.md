@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.7.2 (December 2026): an option file for HiGHS, and a settings file named on the command line
+
+No package is added, so `python TIMES.py setup` is not needed after updating. The equation module changed: the
+first run after updating compiles it again (about 5 minutes, once). Without a `highs.opt` in the run folder and
+without `--settings`, every model builds and solves as with 1.7.1.
+
+- **`highs.opt` in the run folder** (`TIMES.py`, `times_eq/src/runcase.jl`). When HiGHS solves (the default), the
+  run folder's `highs.opt`, HiGHS's own option file (one option a line, `name = value`), is read, as `cplex.opt`,
+  `gurobi.opt` and `mosek.opt` are for their solvers. Its options come after the method (`--solver`) and the
+  threads (`--threads`), and before the `--highs-option` pairs, which win. A name HiGHS does not have is passed over
+  and named at the run's start and in the report. For an option HiGHS sets with `off` or `on` (`run_crossover`,
+  `presolve`, ...), `true` is taken as `on` and `false` as `off`, and the report says so: Veda's `HiGHS.opt` writes
+  `run_crossover = true`. Any other value HiGHS refuses, or a line without `=`, stops the run before
+  the solve, naming the file and the line. The report names the file, the options applied and the lines passed
+  over. Every solve of a run takes it: each step of a myopic run, SENSIS, the stochastic and MACRO MLF solves.
+  **A `highs.opt` already in a run folder is now read.**
+- **`--settings <file>`** for `run` and `config` (`TIMES.py`). A settings file of its own name, with the keys and
+  rules of `times-os.toml`, read before the two `times-os.toml` files: the command line wins, then a `TIMES_<name>`
+  setting, then the named file, then the nearest `times-os.toml`, then the user's own. A list is taken whole from
+  the first place that gives it, as before between the two `times-os.toml` files. Given once, on the command line
+  only. `TIMES_SETTINGS_FILES=0` does not turn it off. The run names it with the other files at its start and in its
+  report, and `config` gives it as the source of each value it sets.
+
 ## 1.7.1 (December 2026): still the full mirror, with the additions switched off
 
 No code changed: `python TIMES.py setup` is not needed after updating, and every model builds and solves as with
